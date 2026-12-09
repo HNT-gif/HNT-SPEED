@@ -1,8 +1,8 @@
 
--- HNT V7 | AURORA DASHBOARD
+-- HNT V7 | AURORA SOFT AIM
 -- LocalScript trong StarterPlayerScripts
--- NPC mục tiêu: workspace.HNT_Targets
--- NPC cần Model + Humanoid + HumanoidRootPart.
+-- NPC: Workspace > HNT_Targets
+-- Mỗi NPC cần Model + Humanoid + HumanoidRootPart.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -12,49 +12,49 @@ local LP = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
 local SPEED_DEFAULT = 16
-local SPEED_MIN = 1
-local SPEED_MAX = 1000
-
 local AIM_RADIUS = 110
 local AIM_REFRESH = 0.12
+local AIM_SMOOTHNESS = 0.18
 
 local speedValue = 16
 local speedEnabled = false
 local aimEnabled = false
 local circleEnabled = false
 local target = nil
+local scanClock = 0
 
-local renderName = "HNT_V7_Camera"
+local RENDER_NAME = "HNT_V7_SoftAim"
 
-local function character()
+local function getCharacter()
     return LP.Character
 end
 
-local function humanoid(model)
+local function getHumanoid(model)
     return model and model:FindFirstChildOfClass("Humanoid")
 end
 
-local function root(model)
+local function getRoot(model)
     return model and model:FindFirstChild("HumanoidRootPart")
 end
 
 local function alive(model)
-    local h = humanoid(model)
-    return h and h.Health > 0 and root(model) ~= nil
+    local h = getHumanoid(model)
+    return h and h.Health > 0 and getRoot(model) ~= nil
 end
 
 local function applySpeed()
-    local h = humanoid(character())
+    local h = getHumanoid(getCharacter())
     if h then
         h.WalkSpeed = speedEnabled and speedValue or SPEED_DEFAULT
     end
 end
 
 local function restoreCamera()
-    RunService:UnbindFromRenderStep(renderName)
+    RunService:UnbindFromRenderStep(RENDER_NAME)
+
     Camera.CameraType = Enum.CameraType.Custom
 
-    local h = humanoid(character())
+    local h = getHumanoid(getCharacter())
     if h then
         Camera.CameraSubject = h
     end
@@ -66,13 +66,21 @@ local function stopTracking()
     restoreCamera()
 end
 
-local function make(class, props, parent)
+local function make(class, properties, parent)
     local obj = Instance.new(class)
-    for key, value in pairs(props) do
+
+    for key, value in pairs(properties) do
         obj[key] = value
     end
+
     obj.Parent = parent
     return obj
+end
+
+local function rounded(object, radius)
+    make("UICorner", {
+        CornerRadius = UDim.new(0, radius)
+    }, object)
 end
 
 -- GUI
@@ -82,7 +90,7 @@ local gui = make("ScreenGui", {
     IgnoreGuiInset = true
 }, LP:WaitForChild("PlayerGui"))
 
--- Loading
+-- LOADING SCREEN
 local loading = make("Frame", {
     Size = UDim2.fromScale(1, 1),
     BackgroundColor3 = Color3.fromRGB(10, 18, 14),
@@ -115,20 +123,14 @@ local progressBack = make("Frame", {
     BackgroundColor3 = Color3.fromRGB(35, 50, 40),
     BorderSizePixel = 0
 }, loading)
-
-make("UICorner", {
-    CornerRadius = UDim.new(1, 0)
-}, progressBack)
+rounded(progressBack, 20)
 
 local progress = make("Frame", {
     Size = UDim2.fromScale(0, 1),
     BackgroundColor3 = Color3.fromRGB(85, 220, 135),
     BorderSizePixel = 0
 }, progressBack)
-
-make("UICorner", {
-    CornerRadius = UDim.new(1, 0)
-}, progress)
+rounded(progress, 20)
 
 local percent = make("TextLabel", {
     Position = UDim2.new(0.1, 0, 0.55, 0),
@@ -140,7 +142,7 @@ local percent = make("TextLabel", {
     TextSize = 13
 }, loading)
 
--- Dashboard
+-- DASHBOARD
 local main = make("Frame", {
     Name = "Dashboard",
     Size = UDim2.fromOffset(320, 320),
@@ -150,10 +152,7 @@ local main = make("Frame", {
     Active = true,
     Visible = false
 }, gui)
-
-make("UICorner", {
-    CornerRadius = UDim.new(0, 14)
-}, main)
+rounded(main, 14)
 
 make("UIStroke", {
     Color = Color3.fromRGB(65, 200, 120),
@@ -172,10 +171,7 @@ local function button(text, pos, size)
         BorderSizePixel = 0
     }, main)
 
-    make("UICorner", {
-        CornerRadius = UDim.new(0, 8)
-    }, b)
-
+    rounded(b, 8)
     return b
 end
 
@@ -246,13 +242,13 @@ local info = make("TextLabel", {
     Position = UDim2.fromOffset(15, 260),
     Size = UDim2.new(1, -30, 0, 45),
     BackgroundTransparency = 1,
-    Text = "Aim NPC: Chưa khóa",
+    Text = "Mục tiêu: Chưa chọn",
     TextColor3 = Color3.fromRGB(150, 220, 170),
     Font = Enum.Font.Gotham,
     TextSize = 12
 }, main)
 
--- Avatar menu
+-- AVATAR MENU
 local menuAvatar = make("TextButton", {
     Name = "HNT_Avatar",
     Size = UDim2.fromOffset(52, 52),
@@ -262,14 +258,12 @@ local menuAvatar = make("TextButton", {
     TextColor3 = Color3.new(1, 1, 1),
     Font = Enum.Font.GothamBold,
     TextSize = 16,
-    Visible = false
+    Visible = false,
+    Active = true
 }, gui)
+rounded(menuAvatar, 26)
 
-make("UICorner", {
-    CornerRadius = UDim.new(1, 0)
-}, menuAvatar)
-
--- Avatar AIM
+-- AVATAR AIM
 local aimAvatar = make("TextButton", {
     Name = "AIM_Avatar",
     Size = UDim2.fromOffset(52, 52),
@@ -282,17 +276,14 @@ local aimAvatar = make("TextButton", {
     Visible = false,
     Active = true
 }, gui)
-
-make("UICorner", {
-    CornerRadius = UDim.new(1, 0)
-}, aimAvatar)
+rounded(aimAvatar, 26)
 
 make("UIStroke", {
     Color = Color3.fromRGB(100, 245, 150),
     Thickness = 1.5
 }, aimAvatar)
 
--- Vòng tâm
+-- AIM CIRCLE
 local circle = make("Frame", {
     Name = "AimCircle",
     AnchorPoint = Vector2.new(0.5, 0.5),
@@ -301,30 +292,28 @@ local circle = make("Frame", {
     BackgroundTransparency = 1,
     Visible = false
 }, gui)
-
-make("UICorner", {
-    CornerRadius = UDim.new(1, 0)
-}, circle)
+rounded(circle, 500)
 
 make("UIStroke", {
     Color = Color3.fromRGB(90, 240, 150),
     Thickness = 2
 }, circle)
 
-local function findNPC()
+-- TÌM NPC GẦN TÂM
+local function findTarget()
     local folder = workspace:FindFirstChild("HNT_Targets")
     if not folder then return nil end
 
     local viewport = Camera.ViewportSize
     local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
 
-    local bestTarget
+    local best
     local bestDistance = AIM_RADIUS
 
     for _, model in ipairs(folder:GetChildren()) do
         if model:IsA("Model") and alive(model) then
             local screen, visible =
-                Camera:WorldToViewportPoint(root(model).Position)
+                Camera:WorldToViewportPoint(getRoot(model).Position)
 
             if visible and screen.Z > 0 then
                 local distance = (
@@ -333,36 +322,39 @@ local function findNPC()
 
                 if distance <= bestDistance then
                     bestDistance = distance
-                    bestTarget = model
+                    best = model
                 end
             end
         end
     end
 
-    return bestTarget
+    return best
 end
 
-local scanClock = 0
-
-local function enableCircle()
+-- AIM CAMERA TRACKING
+local function startTracking()
     circleEnabled = true
     target = nil
+    scanClock = 0
+
     circle.Visible = true
     Camera.CameraType = Enum.CameraType.Scriptable
 
-    RunService:UnbindFromRenderStep(renderName)
+    RunService:UnbindFromRenderStep(RENDER_NAME)
 
     RunService:BindToRenderStep(
-        renderName,
+        RENDER_NAME,
         Enum.RenderPriority.Camera.Value + 1,
         function(dt)
             if not aimEnabled or not circleEnabled then return end
 
-            local myCharacter = character()
-            local myRoot = root(myCharacter)
+            local char = getCharacter()
+            local myRoot = getRoot(char)
 
-            if not alive(myCharacter) or not myRoot then
+            if not alive(char) or not myRoot then
                 stopTracking()
+                aimToggle.Text = "Aim: TẮT"
+                aimAvatar.Visible = false
                 return
             end
 
@@ -372,12 +364,12 @@ local function enableCircle()
                 scanClock = 0
 
                 if not target or not alive(target) then
-                    target = findNPC()
+                    target = findTarget()
                 end
             end
 
             if target and alive(target) then
-                local targetRoot = root(target)
+                local targetRoot = getRoot(target)
 
                 local cameraPosition =
                     myRoot.Position
@@ -385,35 +377,41 @@ local function enableCircle()
                         Vector3.new(0, 5, 12)
                     )
 
-                Camera.CFrame = CFrame.lookAt(
+                local desired = CFrame.lookAt(
                     cameraPosition,
                     targetRoot.Position + Vector3.new(0, 1.5, 0)
                 )
 
-                info.Text = "Aim NPC: " .. target.Name
+                Camera.CFrame = Camera.CFrame:Lerp(
+                    desired,
+                    math.clamp(AIM_SMOOTHNESS * 60 * dt, 0, 1)
+                )
+
+                info.Text = "Mục tiêu: " .. target.Name
             else
                 target = nil
-                info.Text = "Aim NPC: Chưa khóa"
+                info.Text = "Mục tiêu: Chưa chọn"
             end
         end
     )
 end
 
-local function disableCircle()
+local function stopTracking()
     circleEnabled = false
     target = nil
     circle.Visible = false
     restoreCamera()
-    info.Text = "Aim NPC: Chưa khóa"
+    info.Text = "Mục tiêu: Chưa chọn"
 end
 
--- Speed
+-- SPEED
 speedBox.FocusLost:Connect(function()
     local value = tonumber(speedBox.Text)
+
     if value then
         speedValue = math.clamp(
             math.floor(value),
-            SPEED_MIN,
+            1,
             SPEED_MAX
         )
     end
@@ -434,7 +432,7 @@ speedReset.Activated:Connect(function()
     applySpeed()
 end)
 
--- AIM bật avatar nổi, chạm avatar để bật/tắt vòng.
+-- AIM BẬT/TẮT
 aimToggle.Activated:Connect(function()
     aimEnabled = not aimEnabled
 
@@ -442,7 +440,7 @@ aimToggle.Activated:Connect(function()
     aimAvatar.Visible = aimEnabled
 
     if not aimEnabled then
-        disableCircle()
+        stopTracking()
     end
 end)
 
@@ -450,9 +448,9 @@ aimAvatar.Activated:Connect(function()
     if not aimEnabled then return end
 
     if circleEnabled then
-        disableCircle()
+        stopTracking()
     else
-        enableCircle()
+        startTracking()
     end
 end)
 
@@ -470,7 +468,7 @@ radiusButton.Activated:Connect(function()
     radiusButton.Text = "Bán kính: " .. AIM_RADIUS
 end)
 
--- Menu thu nhỏ
+-- THU NHỎ MENU
 minimize.Activated:Connect(function()
     main.Visible = false
     menuAvatar.Visible = true
@@ -481,7 +479,7 @@ menuAvatar.Activated:Connect(function()
     menuAvatar.Visible = false
 end)
 
--- Kéo thả
+-- KÉO THẢ
 local function draggable(frame, handle)
     local dragging = false
     local startInput
@@ -490,6 +488,7 @@ local function draggable(frame, handle)
     handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
+
             dragging = true
             startInput = input.Position
             startPosition = frame.Position
@@ -501,6 +500,7 @@ local function draggable(frame, handle)
             input.UserInputType == Enum.UserInputType.MouseMovement
             or input.UserInputType == Enum.UserInputType.Touch
         ) then
+
             local delta = input.Position - startInput
 
             frame.Position = UDim2.new(
@@ -524,7 +524,7 @@ draggable(main, title)
 draggable(menuAvatar, menuAvatar)
 draggable(aimAvatar, aimAvatar)
 
--- Loading tự chạy, xong mở menu
+-- LOADING 0-100%, TỰ MỞ MENU
 task.spawn(function()
     for i = 0, 100 do
         progress.Size = UDim2.fromScale(i / 100, 1)
@@ -536,13 +536,13 @@ task.spawn(function()
     main.Visible = true
 end)
 
+-- RESPAWN
 LP.CharacterAdded:Connect(function(char)
     stopTracking()
     aimEnabled = false
 
     aimToggle.Text = "Aim: TẮT"
     aimAvatar.Visible = false
-    circle.Visible = false
 
     local h = char:WaitForChild("Humanoid")
     h.WalkSpeed = speedEnabled and speedValue or SPEED_DEFAULT
