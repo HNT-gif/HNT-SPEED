@@ -1,1 +1,384 @@
 
+--==================================================
+-- HNT SPEED CONTROLLER V2
+-- LocalScript: StarterPlayerScripts
+--==================================================
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+local DEFAULT_SPEED = 16
+local MIN_SPEED = 1
+local MAX_SPEED = 1000
+
+local Speed = DEFAULT_SPEED
+local Enabled = true
+local Minimized = false
+
+local OldGui = PlayerGui:FindFirstChild("HNTSpeedV2")
+if OldGui then OldGui:Destroy() end
+
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "HNTSpeedV2"
+Gui.ResetOnSpawn = false
+Gui.DisplayOrder = 100
+Gui.Parent = PlayerGui
+
+local function Create(class, props, parent)
+    local obj = Instance.new(class)
+    for k, v in pairs(props) do
+        obj[k] = v
+    end
+    obj.Parent = parent
+    return obj
+end
+
+local Main = Create("Frame", {
+    Size = UDim2.fromOffset(280, 235),
+    Position = UDim2.new(0.5, -140, 0.5, -117),
+    BackgroundColor3 = Color3.fromRGB(17, 24, 23),
+    BorderSizePixel = 0
+}, Gui)
+
+Create("UICorner", {
+    CornerRadius = UDim.new(0, 14)
+}, Main)
+
+Create("UIStroke", {
+    Color = Color3.fromRGB(65, 210, 135),
+    Thickness = 1.5
+}, Main)
+
+local Header = Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 43),
+    BackgroundColor3 = Color3.fromRGB(27, 48, 39),
+    BorderSizePixel = 0
+}, Main)
+
+Create("UICorner", {
+    CornerRadius = UDim.new(0, 12)
+}, Header)
+
+local Title = Create("TextLabel", {
+    Size = UDim2.new(1, -85, 1, 0),
+    Position = UDim2.fromOffset(12, 0),
+    BackgroundTransparency = 1,
+    Text = "HNT | SPEED",
+    TextColor3 = Color3.fromRGB(100, 255, 165),
+    TextSize = 17,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, Header)
+
+local MinButton = Create("TextButton", {
+    Size = UDim2.fromOffset(32, 28),
+    Position = UDim2.new(1, -72, 0, 7),
+    BackgroundColor3 = Color3.fromRGB(45, 95, 68),
+    Text = "_",
+    TextColor3 = Color3.new(1, 1, 1),
+    TextSize = 19,
+    Font = Enum.Font.GothamBold
+}, Header)
+
+local CloseButton = Create("TextButton", {
+    Size = UDim2.fromOffset(32, 28),
+    Position = UDim2.new(1, -36, 0, 7),
+    BackgroundColor3 = Color3.fromRGB(120, 50, 50),
+    Text = "X",
+    TextColor3 = Color3.new(1, 1, 1),
+    TextSize = 15,
+    Font = Enum.Font.GothamBold
+}, Header)
+
+local Value = Create("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 40),
+    Position = UDim2.fromOffset(0, 52),
+    BackgroundTransparency = 1,
+    Text = tostring(Speed),
+    TextColor3 = Color3.fromRGB(100, 255, 165),
+    TextSize = 29,
+    Font = Enum.Font.GothamBold
+}, Main)
+
+local Caption = Create("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 20),
+    Position = UDim2.fromOffset(0, 91),
+    BackgroundTransparency = 1,
+    Text = "TỐC ĐỘ CHẠY",
+    TextColor3 = Color3.fromRGB(180, 195, 185),
+    TextSize = 11,
+    Font = Enum.Font.Gotham
+}, Main)
+
+local SliderBack = Create("Frame", {
+    Size = UDim2.new(1, -40, 0, 9),
+    Position = UDim2.fromOffset(20, 130),
+    BackgroundColor3 = Color3.fromRGB(48, 62, 55),
+    BorderSizePixel = 0
+}, Main)
+
+Create("UICorner", {
+    CornerRadius = UDim.new(1, 0)
+}, SliderBack)
+
+local SliderFill = Create("Frame", {
+    Size = UDim2.new(0, 0, 1, 0),
+    BackgroundColor3 = Color3.fromRGB(65, 230, 135),
+    BorderSizePixel = 0
+}, SliderBack)
+
+Create("UICorner", {
+    CornerRadius = UDim.new(1, 0)
+}, SliderFill)
+
+local Knob = Create("Frame", {
+    Size = UDim2.fromOffset(17, 17),
+    Position = UDim2.new(0, -8, 0.5, -8),
+    BackgroundColor3 = Color3.fromRGB(225, 255, 235),
+    BorderSizePixel = 0
+}, SliderBack)
+
+Create("UICorner", {
+    CornerRadius = UDim.new(1, 0)
+}, Knob)
+
+local function GetHumanoid()
+    local Character = Player.Character
+    return Character and Character:FindFirstChildOfClass("Humanoid")
+end
+
+local function ApplySpeed()
+    if not Enabled then return end
+
+    local Humanoid = GetHumanoid()
+    if Humanoid then
+        Humanoid.WalkSpeed = Speed
+    end
+end
+
+local function UpdateSlider()
+    local Percent = (Speed - MIN_SPEED) / (MAX_SPEED - MIN_SPEED)
+
+    Value.Text = tostring(Speed)
+    SliderFill.Size = UDim2.new(Percent, 0, 1, 0)
+    Knob.Position = UDim2.new(Percent, -8, 0.5, -8)
+
+    ApplySpeed()
+end
+
+local DraggingSlider = false
+
+local function SetFromPosition(x)
+    local Width = SliderBack.AbsoluteSize.X
+    if Width <= 0 then return end
+
+    local Percent = math.clamp(
+        (x - SliderBack.AbsolutePosition.X) / Width,
+        0, 1
+    )
+
+    Speed = math.clamp(
+        math.floor(MIN_SPEED + Percent * (MAX_SPEED - MIN_SPEED) + 0.5),
+        MIN_SPEED,
+        MAX_SPEED
+    )
+
+    UpdateSlider()
+end
+
+SliderBack.InputBegan:Connect(function(Input)
+    if Input.UserInputType == Enum.UserInputType.MouseButton1
+    or Input.UserInputType == Enum.UserInputType.Touch then
+        DraggingSlider = true
+        SetFromPosition(Input.Position.X)
+    end
+end)
+
+UIS.InputChanged:Connect(function(Input)
+    if DraggingSlider then
+        if Input.UserInputType == Enum.UserInputType.MouseMovement
+        or Input.UserInputType == Enum.UserInputType.Touch then
+            SetFromPosition(Input.Position.X)
+        end
+    end
+end)
+
+UIS.InputEnded:Connect(function(Input)
+    if Input.UserInputType == Enum.UserInputType.MouseButton1
+    or Input.UserInputType == Enum.UserInputType.Touch then
+        DraggingSlider = false
+    end
+end)
+
+local Minus = Create("TextButton", {
+    Size = UDim2.fromOffset(42, 32),
+    Position = UDim2.fromOffset(20, 155),
+    BackgroundColor3 = Color3.fromRGB(42, 65, 52),
+    Text = "-",
+    TextColor3 = Color3.new(1, 1, 1),
+    TextSize = 22
+}, Main)
+
+local Plus = Create("TextButton", {
+    Size = UDim2.fromOffset(42, 32),
+    Position = UDim2.new(1, -62, 0, 155),
+    BackgroundColor3 = Color3.fromRGB(42, 100, 65),
+    Text = "+",
+    TextColor3 = Color3.new(1, 1, 1),
+    TextSize = 22
+}, Main)
+
+local Reset = Create("TextButton", {
+    Size = UDim2.fromOffset(100, 32),
+    Position = UDim2.new(0.5, -50, 0, 155),
+    BackgroundColor3 = Color3.fromRGB(65, 75, 70),
+    Text = "RESET",
+    TextColor3 = Color3.new(1, 1, 1),
+    TextSize = 13,
+    Font = Enum.Font.GothamBold
+}, Main)
+
+local Toggle = Create("TextButton", {
+    Size = UDim2.new(1, -40, 0, 28),
+    Position = UDim2.fromOffset(20, 197),
+    BackgroundColor3 = Color3.fromRGB(35, 145, 85),
+    Text = "SPEED: ON",
+    TextColor3 = Color3.new(1, 1, 1),
+    TextSize = 12,
+    Font = Enum.Font.GothamBold
+}, Main)
+
+local function RoundButton(Button)
+    Create("UICorner", {
+        CornerRadius = UDim.new(0, 7)
+    }, Button)
+end
+
+RoundButton(Minus)
+RoundButton(Plus)
+RoundButton(Reset)
+RoundButton(Toggle)
+RoundButton(MinButton)
+RoundButton(CloseButton)
+
+Minus.Activated:Connect(function()
+    Speed = math.max(MIN_SPEED, Speed - 1)
+    UpdateSlider()
+end)
+
+Plus.Activated:Connect(function()
+    Speed = math.min(MAX_SPEED, Speed + 1)
+    UpdateSlider()
+end)
+
+Reset.Activated:Connect(function()
+    Speed = DEFAULT_SPEED
+    UpdateSlider()
+end)
+
+Toggle.Activated:Connect(function()
+    Enabled = not Enabled
+    Toggle.Text = Enabled and "SPEED: ON" or "SPEED: OFF"
+
+    if Enabled then
+        ApplySpeed()
+    else
+        local Humanoid = GetHumanoid()
+        if Humanoid then
+            Humanoid.WalkSpeed = DEFAULT_SPEED
+        end
+    end
+end)
+
+-- Avatar nổi
+local Avatar = Create("TextButton", {
+    Size = UDim2.fromOffset(52, 52),
+    Position = UDim2.new(0, 20, 0.5, -26),
+    BackgroundColor3 = Color3.fromRGB(25, 75, 48),
+    Text = "HNT",
+    TextColor3 = Color3.fromRGB(110, 255, 165),
+    TextSize = 15,
+    Font = Enum.Font.GothamBold,
+    Visible = false
+}, Gui)
+
+Create("UICorner", {
+    CornerRadius = UDim.new(1, 0)
+}, Avatar)
+
+Create("UIStroke", {
+    Color = Color3.fromRGB(65, 230, 135),
+    Thickness = 2
+}, Avatar)
+
+MinButton.Activated:Connect(function()
+    Main.Visible = false
+    Avatar.Visible = true
+    Minimized = true
+end)
+
+Avatar.Activated:Connect(function()
+    Main.Visible = true
+    Avatar.Visible = false
+    Minimized = false
+end)
+
+CloseButton.Activated:Connect(function()
+    Gui:Destroy()
+end)
+
+-- Kéo thả menu bằng thanh tiêu đề
+local DraggingMenu = false
+local DragInput
+local DragStart
+local StartPosition
+
+Header.InputBegan:Connect(function(Input)
+    if Input.UserInputType == Enum.UserInputType.MouseButton1
+    or Input.UserInputType == Enum.UserInputType.Touch then
+
+        DraggingMenu = true
+        DragStart = Input.Position
+        StartPosition = Main.Position
+
+        Input.Changed:Connect(function()
+            if Input.UserInputState == Enum.UserInputState.End then
+                DraggingMenu = false
+            end
+        end)
+    end
+end)
+
+UIS.InputChanged:Connect(function(Input)
+    if DraggingMenu and (
+        Input.UserInputType == Enum.UserInputType.MouseMovement
+        or Input.UserInputType == Enum.UserInputType.Touch
+    ) then
+        local Delta = Input.Position - DragStart
+
+        Main.Position = UDim2.new(
+            StartPosition.X.Scale,
+            StartPosition.X.Offset + Delta.X,
+            StartPosition.Y.Scale,
+            StartPosition.Y.Offset + Delta.Y
+        )
+    end
+end)
+
+-- Khôi phục tốc độ khi hồi sinh
+Player.CharacterAdded:Connect(function(Character)
+    local Humanoid = Character:WaitForChild("Humanoid")
+
+    if Enabled then
+        Humanoid.WalkSpeed = Speed
+    else
+        Humanoid.WalkSpeed = DEFAULT_SPEED
+    end
+end)
+
+UpdateSlider()
+
+print("[HNT] Speed Controller V2 Loaded")
