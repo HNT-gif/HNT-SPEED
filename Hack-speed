@@ -1,7 +1,8 @@
 
--- HNT SPEED & AIM LOCK V5
--- LocalScript trong StarterPlayer > StarterPlayerScripts
--- Dành cho Roblox Studio và trải nghiệm do bạn phát triển.
+-- HNT V6 | SPEED + NPC CAMERA TRACKING
+-- LocalScript: StarterPlayer > StarterPlayerScripts
+-- Target NPC cần có Model, Humanoid và HumanoidRootPart.
+-- Đặt NPC trong workspace.HNT_Targets
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -13,97 +14,298 @@ local Camera = workspace.CurrentCamera
 local SPEED_DEFAULT = 16
 local SPEED_MIN = 1
 local SPEED_MAX = 1000
+local AIM_RADIUS = 110
+local AIM_REFRESH = 0.12
 
+local speedValue = 16
 local speedEnabled = false
 local aimEnabled = false
-local targetPlayer = nil
-local minimized = false
+local currentTarget = nil
+local scanClock = 0
 
-local connections = {}
-local renderName = "HNT_AimLock_V5"
+local RENDER_NAME = "HNT_V6_Camera"
 
-local function getCharacter(player)
-    return player and player.Character
+local function getCharacter()
+    return LP.Character
 end
 
-local function getHumanoid(player)
-    local char = getCharacter(player)
+local function getHumanoid()
+    local char = getCharacter()
     return char and char:FindFirstChildOfClass("Humanoid")
 end
 
-local function getRoot(player)
-    local char = getCharacter(player)
-    return char and char:FindFirstChild("HumanoidRootPart")
+local function getRoot(model)
+    return model and model:FindFirstChild("HumanoidRootPart")
 end
 
-local function alive(player)
-    local hum = getHumanoid(player)
+local function isAlive(model)
+    local hum = model and model:FindFirstChildOfClass("Humanoid")
     return hum and hum.Health > 0
+        and getRoot(model) ~= nil
 end
 
 local function applySpeed()
-    local hum = getHumanoid(LP)
+    local hum = getHumanoid()
     if hum then
         hum.WalkSpeed = speedEnabled and speedValue or SPEED_DEFAULT
     end
 end
 
 local function restoreCamera()
-    RunService:UnbindFromRenderStep(renderName)
-
-    local hum = getHumanoid(LP)
+    RunService:UnbindFromRenderStep(RENDER_NAME)
     Camera.CameraType = Enum.CameraType.Custom
 
+    local hum = getHumanoid()
     if hum then
         Camera.CameraSubject = hum
     end
 end
 
-local function clearAim()
-    targetPlayer = nil
+local function stopAim()
     aimEnabled = false
+    currentTarget = nil
     restoreCamera()
 end
 
-local function setTarget(player)
-    if not aimEnabled then return end
-    if not player or player == LP then return end
-    if not alive(player) or not alive(LP) then
-        clearAim()
-        return
+-- Giao diện
+local gui = Instance.new("ScreenGui")
+gui.Name = "HNT_V6"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = LP:WaitForChild("PlayerGui")
+
+local main = Instance.new("Frame")
+main.Name = "Dashboard"
+main.Size = UDim2.fromOffset(320, 320)
+main.Position = UDim2.new(0.5, -160, 0.5, -160)
+main.BackgroundColor3 = Color3.fromRGB(14, 23, 19)
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 14)
+corner.Parent = main
+
+local outline = Instance.new("UIStroke")
+outline.Color = Color3.fromRGB(65, 200, 120)
+outline.Thickness = 1.5
+outline.Parent = main
+
+local function button(name, text, pos, size)
+    local b = Instance.new("TextButton")
+    b.Name = name
+    b.Text = text
+    b.Position = pos
+    b.Size = size
+    b.BackgroundColor3 = Color3.fromRGB(30, 53, 40)
+    b.TextColor3 = Color3.fromRGB(235, 255, 240)
+    b.Font = Enum.Font.GothamSemibold
+    b.TextSize = 14
+    b.BorderSizePixel = 0
+    b.Parent = main
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 8)
+    c.Parent = b
+    return b
+end
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -55, 0, 42)
+title.Position = UDim2.fromOffset(12, 0)
+title.BackgroundTransparency = 1
+title.Text = "HNT V6 | AURORA"
+title.TextColor3 = Color3.fromRGB(100, 235, 150)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 17
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = main
+
+local minimize = button(
+    "Minimize", "—",
+    UDim2.new(1, -43, 0, 6),
+    UDim2.fromOffset(32, 30)
+)
+
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Position = UDim2.fromOffset(15, 48)
+speedLabel.Size = UDim2.new(1, -30, 0, 25)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Text = "Tốc độ: 16"
+speedLabel.TextColor3 = Color3.new(1, 1, 1)
+speedLabel.Font = Enum.Font.Gotham
+speedLabel.TextSize = 14
+speedLabel.Parent = main
+
+local speedBox = Instance.new("TextBox")
+speedBox.Position = UDim2.fromOffset(15, 78)
+speedBox.Size = UDim2.new(1, -30, 0, 36)
+speedBox.BackgroundColor3 = Color3.fromRGB(27, 40, 32)
+speedBox.TextColor3 = Color3.new(1, 1, 1)
+speedBox.PlaceholderText = "Nhập tốc độ 1 - 1000"
+speedBox.Text = "16"
+speedBox.ClearTextOnFocus = false
+speedBox.Font = Enum.Font.Gotham
+speedBox.TextSize = 14
+speedBox.Parent = main
+
+local speedToggle = button(
+    "SpeedToggle", "Bật tốc độ",
+    UDim2.fromOffset(15, 125),
+    UDim2.new(0.5, -22, 0, 36)
+)
+
+local speedReset = button(
+    "SpeedReset", "Đặt lại",
+    UDim2.new(0.5, 7, 0, 125),
+    UDim2.new(0.5, -22, 0, 36)
+)
+
+local aimButton = button(
+    "AimToggle", "Aim Lock: TẮT",
+    UDim2.fromOffset(15, 175),
+    UDim2.new(1, -30, 0, 38)
+)
+
+local radiusButton = button(
+    "Radius", "Bán kính vòng: 110",
+    UDim2.fromOffset(15, 223),
+    UDim2.new(1, -30, 0, 34)
+)
+
+local status = Instance.new("TextLabel")
+status.Position = UDim2.fromOffset(15, 265)
+status.Size = UDim2.new(1, -30, 0, 35)
+status.BackgroundTransparency = 1
+status.Text = "Mục tiêu: Chưa có"
+status.TextColor3 = Color3.fromRGB(150, 220, 170)
+status.Font = Enum.Font.Gotham
+status.TextSize = 12
+status.Parent = main
+
+-- Avatar thu nhỏ
+local avatar = Instance.new("TextButton")
+avatar.Name = "HNT_Avatar"
+avatar.Size = UDim2.fromOffset(52, 52)
+avatar.Position = UDim2.new(0, 15, 0.5, -26)
+avatar.BackgroundColor3 = Color3.fromRGB(20, 90, 52)
+avatar.Text = "HNT"
+avatar.TextColor3 = Color3.new(1, 1, 1)
+avatar.Font = Enum.Font.GothamBold
+avatar.TextSize = 16
+avatar.Visible = false
+avatar.Parent = gui
+
+local avatarCorner = Instance.new("UICorner")
+avatarCorner.CornerRadius = UDim.new(1, 0)
+avatarCorner.Parent = avatar
+
+-- Vòng tâm ngắm
+local aimCircle = Instance.new("Frame")
+aimCircle.Name = "AimCircle"
+aimCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+aimCircle.Position = UDim2.fromScale(0.5, 0.5)
+aimCircle.Size = UDim2.fromOffset(AIM_RADIUS * 2, AIM_RADIUS * 2)
+aimCircle.BackgroundTransparency = 1
+aimCircle.Visible = false
+aimCircle.Parent = gui
+
+local circleCorner = Instance.new("UICorner")
+circleCorner.CornerRadius = UDim.new(1, 0)
+circleCorner.Parent = aimCircle
+
+local circleStroke = Instance.new("UIStroke")
+circleStroke.Color = Color3.fromRGB(90, 240, 150)
+circleStroke.Thickness = 2
+circleStroke.Transparency = 0.1
+circleStroke.Parent = aimCircle
+
+local centerDot = Instance.new("Frame")
+centerDot.AnchorPoint = Vector2.new(0.5, 0.5)
+centerDot.Position = UDim2.fromScale(0.5, 0.5)
+centerDot.Size = UDim2.fromOffset(6, 6)
+centerDot.BackgroundColor3 = Color3.fromRGB(100, 255, 160)
+centerDot.BorderSizePixel = 0
+centerDot.Parent = gui
+
+local dotCorner = Instance.new("UICorner")
+dotCorner.CornerRadius = UDim.new(1, 0)
+dotCorner.Parent = centerDot
+centerDot.Visible = false
+
+local function updateCircle()
+    aimCircle.Size = UDim2.fromOffset(AIM_RADIUS * 2, AIM_RADIUS * 2)
+end
+
+local function findTarget()
+    local folder = workspace:FindFirstChild("HNT_Targets")
+    if not folder then return nil end
+
+    local viewport = Camera.ViewportSize
+    local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
+
+    local best = nil
+    local bestDistance = AIM_RADIUS
+
+    for _, model in ipairs(folder:GetChildren()) do
+        if model:IsA("Model") and isAlive(model) then
+            local root = getRoot(model)
+            local screenPoint, visible =
+                Camera:WorldToViewportPoint(root.Position)
+
+            if visible and screenPoint.Z > 0 then
+                local distance = (
+                    Vector2.new(screenPoint.X, screenPoint.Y) - center
+                ).Magnitude
+
+                if distance <= bestDistance then
+                    bestDistance = distance
+                    best = model
+                end
+            end
+        end
     end
 
-    targetPlayer = player
+    return best
 end
 
 local function startAim()
-    if not alive(LP) then return end
-
     aimEnabled = true
+    currentTarget = nil
+    scanClock = 0
 
-    RunService:UnbindFromRenderStep(renderName)
-
+    aimCircle.Visible = true
+    centerDot.Visible = true
     Camera.CameraType = Enum.CameraType.Scriptable
 
+    RunService:UnbindFromRenderStep(RENDER_NAME)
+
     RunService:BindToRenderStep(
-        renderName,
+        RENDER_NAME,
         Enum.RenderPriority.Camera.Value + 1,
-        function()
+        function(dt)
             if not aimEnabled then return end
 
-            local myRoot = getRoot(LP)
-            local targetRoot = getRoot(targetPlayer)
-
-            if not alive(LP) then
-                clearAim()
+            local myRoot = getRoot(getCharacter())
+            if not isAlive(getCharacter()) or not myRoot then
+                stopAim()
+                aimButton.Text = "Aim Lock: TẮT"
                 return
             end
 
-            if targetPlayer then
-                if not alive(targetPlayer) or not targetRoot then
-                    clearAim()
-                    return
+            scanClock += dt
+
+            if scanClock >= AIM_REFRESH then
+                scanClock = 0
+
+                if not currentTarget or not isAlive(currentTarget) then
+                    currentTarget = findTarget()
                 end
+            end
+
+            if currentTarget and isAlive(currentTarget) then
+                local targetRoot = getRoot(currentTarget)
 
                 local cameraPosition =
                     myRoot.Position
@@ -118,7 +320,12 @@ local function startAim()
                     cameraPosition,
                     targetPosition
                 )
-            elseif myRoot then
+
+                status.Text = "Mục tiêu: " .. currentTarget.Name
+            else
+                currentTarget = nil
+                status.Text = "Mục tiêu: Chưa có"
+
                 local cameraPosition =
                     myRoot.Position
                     + myRoot.CFrame:VectorToWorldSpace(
@@ -134,229 +341,13 @@ local function startAim()
     )
 end
 
-local function findPlayerFromHit(hit)
-    if not hit then return nil end
-
-    local current = hit
-
-    while current and current ~= workspace do
-        for _, player in ipairs(Players:GetPlayers()) do
-            if player ~= LP and player.Character == current then
-                return player
-            end
-        end
-
-        current = current.Parent
-    end
-
-    return nil
-end
-
--- Giao diện
-local gui = Instance.new("ScreenGui")
-gui.Name = "HNT_V5"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.Parent = LP:WaitForChild("PlayerGui")
-
-local main = Instance.new("Frame")
-main.Name = "Main"
-main.Size = UDim2.fromOffset(320, 450)
-main.Position = UDim2.new(0.5, -160, 0.5, -225)
-main.BackgroundColor3 = Color3.fromRGB(15, 22, 20)
-main.BorderSizePixel = 0
-main.Active = true
-main.Parent = gui
-
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 12)
-corner.Parent = main
-
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(65, 190, 115)
-stroke.Thickness = 1.5
-stroke.Parent = main
-
-local function makeButton(name, text, position, size)
-    local button = Instance.new("TextButton")
-    button.Name = name
-    button.Text = text
-    button.Position = position
-    button.Size = size
-    button.BackgroundColor3 = Color3.fromRGB(30, 48, 39)
-    button.TextColor3 = Color3.fromRGB(225, 255, 235)
-    button.TextSize = 15
-    button.Font = Enum.Font.GothamSemibold
-    button.BorderSizePixel = 0
-    button.Parent = main
-
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 8)
-    c.Parent = button
-
-    return button
-end
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -55, 0, 45)
-title.Position = UDim2.fromOffset(12, 0)
-title.BackgroundTransparency = 1
-title.Text = "HNT  |  SPEED & AIM"
-title.TextColor3 = Color3.fromRGB(100, 230, 150)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 17
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = main
-
-local minimize = makeButton(
-    "Minimize",
-    "—",
-    UDim2.new(1, -43, 0, 7),
-    UDim2.fromOffset(32, 30)
-)
-
-local speedValue = 16
-
-local speedLabel = Instance.new("TextLabel")
-speedLabel.Position = UDim2.fromOffset(15, 55)
-speedLabel.Size = UDim2.new(1, -30, 0, 30)
-speedLabel.BackgroundTransparency = 1
-speedLabel.Text = "Tốc độ: 16"
-speedLabel.TextColor3 = Color3.new(1, 1, 1)
-speedLabel.Font = Enum.Font.Gotham
-speedLabel.TextSize = 15
-speedLabel.Parent = main
-
-local speedBox = Instance.new("TextBox")
-speedBox.Position = UDim2.fromOffset(15, 90)
-speedBox.Size = UDim2.new(1, -30, 0, 38)
-speedBox.BackgroundColor3 = Color3.fromRGB(27, 37, 32)
-speedBox.TextColor3 = Color3.new(1, 1, 1)
-speedBox.PlaceholderText = "Nhập tốc độ 1 - 1000"
-speedBox.Text = "16"
-speedBox.ClearTextOnFocus = false
-speedBox.Font = Enum.Font.Gotham
-speedBox.TextSize = 14
-speedBox.Parent = main
-
-local speedToggle = makeButton(
-    "SpeedToggle",
-    "Bật tốc độ",
-    UDim2.fromOffset(15, 140),
-    UDim2.new(0.5, -22, 0, 38)
-)
-
-local speedReset = makeButton(
-    "SpeedReset",
-    "Đặt lại",
-    UDim2.new(0.5, 7, 0, 140),
-    UDim2.new(0.5, -22, 0, 38)
-)
-
-local aimButton = makeButton(
-    "AimToggle",
-    "Aim Lock: TẮT",
-    UDim2.fromOffset(15, 195),
-    UDim2.new(1, -30, 0, 40)
-)
-
-local targetLabel = Instance.new("TextLabel")
-targetLabel.Position = UDim2.fromOffset(15, 245)
-targetLabel.Size = UDim2.new(1, -30, 0, 30)
-targetLabel.BackgroundTransparency = 1
-targetLabel.Text = "Mục tiêu: Chưa chọn"
-targetLabel.TextColor3 = Color3.fromRGB(150, 220, 175)
-targetLabel.Font = Enum.Font.Gotham
-targetLabel.TextSize = 13
-targetLabel.Parent = main
-
-local clearButton = makeButton(
-    "ClearTarget",
-    "Hủy mục tiêu",
-    UDim2.fromOffset(15, 280),
-    UDim2.new(1, -30, 0, 35)
-)
-
-local playerTitle = Instance.new("TextLabel")
-playerTitle.Position = UDim2.fromOffset(15, 325)
-playerTitle.Size = UDim2.new(1, -30, 0, 25)
-playerTitle.BackgroundTransparency = 1
-playerTitle.Text = "Người chơi trong máy chủ"
-playerTitle.TextColor3 = Color3.new(1, 1, 1)
-playerTitle.Font = Enum.Font.GothamSemibold
-playerTitle.TextSize = 13
-playerTitle.Parent = main
-
-local playerList = Instance.new("ScrollingFrame")
-playerList.Position = UDim2.fromOffset(15, 352)
-playerList.Size = UDim2.new(1, -30, 1, -365)
-playerList.BackgroundColor3 = Color3.fromRGB(22, 32, 27)
-playerList.BorderSizePixel = 0
-playerList.ScrollBarThickness = 4
-playerList.CanvasSize = UDim2.new()
-playerList.Parent = main
-
-local listLayout = Instance.new("UIListLayout")
-listLayout.Padding = UDim.new(0, 5)
-listLayout.Parent = playerList
-
-local listPadding = Instance.new("UIPadding")
-listPadding.PaddingTop = UDim.new(0, 5)
-listPadding.PaddingLeft = UDim.new(0, 5)
-listPadding.PaddingRight = UDim.new(0, 5)
-listPadding.Parent = playerList
-
-local function updateTargetLabel()
-    targetLabel.Text = targetPlayer
-        and ("Mục tiêu: " .. targetPlayer.DisplayName)
-        or "Mục tiêu: Chưa chọn"
-end
-
-local function refreshPlayers()
-    for _, child in ipairs(playerList:GetChildren()) do
-        if child:IsA("TextButton") then
-            child:Destroy()
-        end
-    end
-
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LP then
-            local button = Instance.new("TextButton")
-            button.Size = UDim2.new(1, -5, 0, 32)
-            button.BackgroundColor3 = Color3.fromRGB(35, 55, 44)
-            button.TextColor3 = Color3.new(1, 1, 1)
-            button.Font = Enum.Font.Gotham
-            button.TextSize = 13
-            button.Text = player.DisplayName .. "  (@" .. player.Name .. ")"
-            button.Parent = playerList
-
-            local c = Instance.new("UICorner")
-            c.CornerRadius = UDim.new(0, 6)
-            c.Parent = button
-
-            button.Activated:Connect(function()
-                if aimEnabled then
-                    setTarget(player)
-                    updateTargetLabel()
-                end
-            end)
-        end
-    end
-
-    task.defer(function()
-        playerList.CanvasSize = UDim2.fromOffset(
-            0,
-            listLayout.AbsoluteContentSize.Y + 10
-        )
-    end)
-end
-
+-- Điều khiển
 speedBox.FocusLost:Connect(function()
-    local number = tonumber(speedBox.Text)
+    local value = tonumber(speedBox.Text)
 
-    if number then
+    if value then
         speedValue = math.clamp(
-            math.floor(number),
+            math.floor(value),
             SPEED_MIN,
             SPEED_MAX
         )
@@ -376,120 +367,62 @@ end)
 speedReset.Activated:Connect(function()
     speedValue = SPEED_DEFAULT
     speedBox.Text = tostring(speedValue)
-    speedLabel.Text = "Tốc độ: " .. speedValue
+    speedLabel.Text = "Tốc độ: 16"
     applySpeed()
 end)
 
 aimButton.Activated:Connect(function()
     if aimEnabled then
-        clearAim()
+        stopAim()
         aimButton.Text = "Aim Lock: TẮT"
-        updateTargetLabel()
+        status.Text = "Mục tiêu: Chưa có"
     else
         startAim()
         aimButton.Text = "Aim Lock: BẬT"
     end
 end)
 
-clearButton.Activated:Connect(function()
-    targetPlayer = nil
-    updateTargetLabel()
-end)
+radiusButton.Activated:Connect(function()
+    AIM_RADIUS = AIM_RADIUS == 110 and 160 or
+        AIM_RADIUS == 160 and 220 or 110
 
--- Chạm hoặc click trực tiếp vào nhân vật để chọn mục tiêu.
-UIS.InputBegan:Connect(function(input, processed)
-    if processed or not aimEnabled then return end
-
-    local isPointer =
-        input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch
-
-    if not isPointer then return end
-
-    local position = input.Position
-    local ray = Camera:ViewportPointToRay(position.X, position.Y)
-
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = {getCharacter(LP)}
-
-    local result = workspace:Raycast(
-        ray.Origin,
-        ray.Direction * 1000,
-        params
-    )
-
-    if result then
-        local player = findPlayerFromHit(result.Instance)
-        if player then
-            setTarget(player)
-            updateTargetLabel()
-        end
-    end
+    radiusButton.Text = "Bán kính vòng: " .. AIM_RADIUS
+    updateCircle()
 end)
 
 minimize.Activated:Connect(function()
-    minimized = true
     main.Visible = false
+    avatar.Visible = true
 end)
 
-local avatar = Instance.new("TextButton")
-avatar.Name = "HNT_Avatar"
-avatar.Size = UDim2.fromOffset(52, 52)
-avatar.Position = UDim2.new(0, 15, 0.5, -26)
-avatar.BackgroundColor3 = Color3.fromRGB(20, 80, 48)
-avatar.Text = "HNT"
-avatar.TextColor3 = Color3.new(1, 1, 1)
-avatar.Font = Enum.Font.GothamBold
-avatar.TextSize = 16
-avatar.Visible = false
-avatar.Parent = gui
-
-local avatarCorner = Instance.new("UICorner")
-avatarCorner.CornerRadius = UDim.new(1, 0)
-avatarCorner.Parent = avatar
-
 avatar.Activated:Connect(function()
-    minimized = false
     main.Visible = true
     avatar.Visible = false
 end)
 
-minimize.Activated:Connect(function()
-    avatar.Visible = true
-end)
-
--- Kéo thả menu và avatar bằng chuột hoặc cảm ứng.
-local function makeDraggable(frame, dragArea)
+-- Kéo thả
+local function draggable(frame, handle)
     local dragging = false
-    local dragStart
     local startPosition
+    local startInput
 
-    dragArea.InputBegan:Connect(function(input)
+    handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
 
             dragging = true
-            dragStart = input.Position
+            startInput = input.Position
             startPosition = frame.Position
-
-            local connection
-            connection = input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                    connection:Disconnect()
-                end
-            end)
         end
     end)
 
     UIS.InputChanged:Connect(function(input)
-        if not dragging then return end
+        if dragging and (
+            input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch
+        ) then
+            local delta = input.Position - startInput
 
-        if input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch then
-
-            local delta = input.Position - dragStart
             frame.Position = UDim2.new(
                 startPosition.X.Scale,
                 startPosition.X.Offset + delta.X,
@@ -498,33 +431,29 @@ local function makeDraggable(frame, dragArea)
             )
         end
     end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
 end
 
-makeDraggable(main, title)
-makeDraggable(avatar, avatar)
-
-Players.PlayerRemoving:Connect(function(player)
-    if targetPlayer == player then
-        clearAim()
-        aimButton.Text = "Aim Lock: TẮT"
-        updateTargetLabel()
-    end
-
-    refreshPlayers()
-end)
-
-Players.PlayerAdded:Connect(refreshPlayers)
+draggable(main, title)
+draggable(avatar, avatar)
 
 LP.CharacterAdded:Connect(function(character)
-    clearAim()
+    stopAim()
+
+    aimButton.Text = "Aim Lock: TẮT"
+    status.Text = "Mục tiêu: Chưa có"
 
     local hum = character:WaitForChild("Humanoid")
     hum.WalkSpeed = speedEnabled and speedValue or SPEED_DEFAULT
-
-    aimButton.Text = "Aim Lock: TẮT"
-    updateTargetLabel()
 end)
 
-LP.CharacterRemoving:Connect(clearAim)
+LP.CharacterRemoving:Connect(stopAim)
 
-refreshPlayers()
+updateCircle()
+applySpeed()
