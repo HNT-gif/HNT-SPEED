@@ -1,9 +1,10 @@
 
---==================================================
--- HNT AIM LOCK V3
--- LocalScript - StarterPlayerScripts
+--========================================================
+-- HNT AIM LOCK V4 - ADVANCED
+-- Roblox Studio / LocalScript
+-- Location: StarterPlayer > StarterPlayerScripts
 -- Android + PC
---==================================================
+--========================================================
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -13,52 +14,48 @@ local GuiService = game:GetService("GuiService")
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
 
+-- CONFIG
+local CONFIG = {
+    Radius = 180,
+    MinRadius = 80,
+    MaxRadius = 350,
+    RadiusStep = 20,
+    CameraHeight = 0,
+    CameraFollow = true,
+}
+
+-- STATE
 local Enabled = false
 local Target = nil
-local CAMERA_BIND = "HNTAimLockV3"
-
-local TAP_RADIUS = 90
-local Camera = workspace.CurrentCamera
-
+local SavedCameraType = nil
+local SavedCameraSubject = nil
 local CameraOffset = nil
+local Dragging = false
+local DragStart = nil
+local StartPosition = nil
+local DragObject = nil
 
--- GUI
-local GUI = Instance.new("ScreenGui")
-GUI.Name = "HNTAimLock"
-GUI.ResetOnSpawn = false
-GUI.Parent = PlayerGui
+local Camera = workspace.CurrentCamera
+local BIND_NAME = "HNT_AIM_V4_CAMERA"
 
-local Button = Instance.new("TextButton")
-Button.Name = "AimButton"
-Button.Size = UDim2.fromOffset(95, 48)
-Button.Position = UDim2.new(0.78, 0, 0.65, 0)
-Button.BackgroundColor3 = Color3.fromRGB(20, 130, 90)
-Button.TextColor3 = Color3.new(1, 1, 1)
-Button.Text = "AIM: OFF"
-Button.TextSize = 17
-Button.Parent = GUI
+--========================================================
+-- HELPERS
+--========================================================
 
-local Corner = Instance.new("UICorner")
-Corner.CornerRadius = UDim.new(0, 12)
-Corner.Parent = Button
+local function GetCharacter(plr)
+    return plr and plr.Character
+end
 
-local Status = Instance.new("TextLabel")
-Status.Size = UDim2.fromOffset(220, 32)
-Status.Position = UDim2.new(0.5, -110, 0.08, 0)
-Status.BackgroundTransparency = 1
-Status.TextColor3 = Color3.new(1, 1, 1)
-Status.TextSize = 15
-Status.Text = "AIM đang tắt"
-Status.Parent = GUI
+local function GetHumanoid(plr)
+    local char = GetCharacter(plr)
+    return char and char:FindFirstChildOfClass("Humanoid")
+end
 
--- Nhân vật
 local function GetRoot(plr)
-    if not plr then return nil end
-
-    local char = plr.Character
+    local char = GetCharacter(plr)
     if not char then return nil end
 
-    local hum = char:FindFirstChildOfClass("Humanoid")
+    local hum = GetHumanoid(plr)
     local root = char:FindFirstChild("HumanoidRootPart")
 
     if not hum or hum.Health <= 0 or not root then
@@ -68,162 +65,560 @@ local function GetRoot(plr)
     return root
 end
 
--- Kiểm tra vị trí nút
-local function IsOverButton(pos)
-    local p = Button.AbsolutePosition
-    local s = Button.AbsoluteSize
-
-    return pos.X >= p.X
-        and pos.X <= p.X + s.X
-        and pos.Y >= p.Y
-        and pos.Y <= p.Y + s.Y
+local function GetHead(plr)
+    local char = GetCharacter(plr)
+    return char and char:FindFirstChild("Head")
 end
 
--- Chọn người chơi được chạm gần nhất
-local function FindTarget(screenPosition)
+local function GetViewportPosition(screenPosition)
     local inset = GuiService:GetGuiInset()
 
-    local tapPosition = Vector2.new(
+    return Vector2.new(
         screenPosition.X - inset.X,
         screenPosition.Y - inset.Y
     )
+end
 
-    local closest = nil
-    local shortest = TAP_RADIUS
+local function IsValidTarget(plr)
+    return plr ~= nil
+        and plr ~= Player
+        and plr.Parent == Players
+        and GetRoot(plr) ~= nil
+end
 
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= Player then
-            local root = GetRoot(plr)
+--========================================================
+-- GUI
+--========================================================
 
-            if root then
-                local char = plr.Character
-                local head = char:FindFirstChild("Head")
-                local aimPart = head or root
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "HNTAimLockV4"
+GUI.ResetOnSpawn = false
+GUI.IgnoreGuiInset = true
+GUI.DisplayOrder = 100
+GUI.Parent = PlayerGui
 
-                local point, visible =
-                    Camera:WorldToViewportPoint(aimPart.Position)
+local function CreateCorner(object, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius)
+    corner.Parent = object
+    return corner
+end
 
-                if visible and point.Z > 0 then
-                    local distance = (
-                        Vector2.new(point.X, point.Y)
-                        - tapPosition
-                    ).Magnitude
+local function CreateStroke(object, color, thickness)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color
+    stroke.Thickness = thickness
+    stroke.Parent = object
+    return stroke
+end
 
-                    if distance < shortest then
-                        shortest = distance
-                        closest = plr
-                    end
-                end
-            end
+local function CreateLabel(parent, name, text, size, position)
+    local label = Instance.new("TextLabel")
+    label.Name = name
+    label.Size = size
+    label.Position = position
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(235, 255, 245)
+    label.TextSize = 14
+    label.Font = Enum.Font.GothamMedium
+    label.Parent = parent
+    return label
+end
+
+-- Floating avatar
+local Avatar = Instance.new("TextButton")
+Avatar.Name = "HNTAvatar"
+Avatar.Size = UDim2.fromOffset(55, 55)
+Avatar.Position = UDim2.new(0.82, 0, 0.55, 0)
+Avatar.BackgroundColor3 = Color3.fromRGB(15, 35, 29)
+Avatar.Text = "HNT"
+Avatar.TextColor3 = Color3.fromRGB(80, 255, 160)
+Avatar.TextSize = 18
+Avatar.Font = Enum.Font.GothamBold
+Avatar.Parent = GUI
+
+CreateCorner(Avatar, 18)
+CreateStroke(Avatar, Color3.fromRGB(40, 220, 130), 2)
+
+-- Main panel
+local Panel = Instance.new("Frame")
+Panel.Name = "Dashboard"
+Panel.Size = UDim2.fromOffset(260, 215)
+Panel.Position = UDim2.new(0.5, -130, 0.5, -107)
+Panel.BackgroundColor3 = Color3.fromRGB(13, 24, 21)
+Panel.Visible = false
+Panel.Parent = GUI
+
+CreateCorner(Panel, 15)
+CreateStroke(Panel, Color3.fromRGB(35, 190, 115), 1.5)
+
+-- Header
+local Header = Instance.new("TextButton")
+Header.Size = UDim2.new(1, 0, 0, 38)
+Header.BackgroundColor3 = Color3.fromRGB(20, 65, 48)
+Header.Text = "HNT  |  AIM CONTROL"
+Header.TextColor3 = Color3.fromRGB(120, 255, 175)
+Header.Font = Enum.Font.GothamBold
+Header.TextSize = 14
+Header.Parent = Panel
+
+CreateCorner(Header, 12)
+
+local Close = Instance.new("TextButton")
+Close.Size = UDim2.fromOffset(30, 30)
+Close.Position = UDim2.new(1, -34, 0, 4)
+Close.BackgroundColor3 = Color3.fromRGB(120, 40, 40)
+Close.Text = "X"
+Close.TextColor3 = Color3.new(1, 1, 1)
+Close.Parent = Panel
+
+CreateCorner(Close, 8)
+
+-- Aim button
+local AimButton = Instance.new("TextButton")
+AimButton.Size = UDim2.new(1, -24, 0, 38)
+AimButton.Position = UDim2.fromOffset(12, 48)
+AimButton.BackgroundColor3 = Color3.fromRGB(20, 130, 85)
+AimButton.Text = "BẬT AIM"
+AimButton.TextColor3 = Color3.new(1, 1, 1)
+AimButton.TextSize = 15
+AimButton.Font = Enum.Font.GothamBold
+AimButton.Parent = Panel
+
+CreateCorner(AimButton, 9)
+
+-- Target information
+local TargetImage = Instance.new("ImageLabel")
+TargetImage.Size = UDim2.fromOffset(42, 42)
+TargetImage.Position = UDim2.fromOffset(14, 96)
+TargetImage.BackgroundColor3 = Color3.fromRGB(30, 45, 38)
+TargetImage.Image = ""
+TargetImage.Parent = Panel
+
+CreateCorner(TargetImage, 21)
+
+local TargetName = CreateLabel(
+    Panel,
+    "TargetName",
+    "Mục tiêu: Chưa chọn",
+    UDim2.fromOffset(185, 23),
+    UDim2.fromOffset(65, 98)
+)
+
+local TargetStatus = CreateLabel(
+    Panel,
+    "TargetStatus",
+    "Trạng thái: Chờ chọn",
+    UDim2.fromOffset(185, 22),
+    UDim2.fromOffset(65, 120)
+)
+
+-- Radius control
+CreateLabel(
+    Panel,
+    "RadiusLabel",
+    "Phạm vi AIM:",
+    UDim2.fromOffset(105, 25),
+    UDim2.fromOffset(12, 153)
+)
+
+local RadiusText = CreateLabel(
+    Panel,
+    "RadiusValue",
+    tostring(CONFIG.Radius),
+    UDim2.fromOffset(45, 25),
+    UDim2.fromOffset(118, 153)
+)
+
+local Minus = Instance.new("TextButton")
+Minus.Size = UDim2.fromOffset(35, 28)
+Minus.Position = UDim2.fromOffset(170, 151)
+Minus.Text = "-"
+Minus.Parent = Panel
+
+local Plus = Instance.new("TextButton")
+Plus.Size = UDim2.fromOffset(35, 28)
+Plus.Position = UDim2.fromOffset(211, 151)
+Plus.Text = "+"
+Plus.Parent = Panel
+
+for _, button in ipairs({Minus, Plus}) do
+    button.BackgroundColor3 = Color3.fromRGB(30, 90, 65)
+    button.TextColor3 = Color3.new(1, 1, 1)
+    button.TextSize = 18
+    CreateCorner(button, 7)
+end
+
+local Footer = CreateLabel(
+    Panel,
+    "Footer",
+    "Chạm người chơi để khóa mục tiêu",
+    UDim2.new(1, -16, 0, 20),
+    UDim2.fromOffset(8, 188)
+)
+
+Footer.TextSize = 11
+
+--========================================================
+-- AIM CIRCLE
+--========================================================
+
+local Circle = Instance.new("Frame")
+Circle.Name = "AimRadius"
+Circle.AnchorPoint = Vector2.new(0.5, 0.5)
+Circle.Size = UDim2.fromOffset(
+    CONFIG.Radius * 2,
+    CONFIG.Radius * 2
+)
+Circle.BackgroundTransparency = 1
+Circle.Visible = false
+Circle.Parent = GUI
+
+CreateCorner(Circle, 500)
+CreateStroke(Circle, Color3.fromRGB(50, 255, 140), 2)
+
+local CircleDot = Instance.new("Frame")
+CircleDot.Size = UDim2.fromOffset(5, 5)
+CircleDot.AnchorPoint = Vector2.new(0.5, 0.5)
+CircleDot.BackgroundColor3 = Color3.fromRGB(70, 255, 150)
+CircleDot.Parent = Circle
+
+CreateCorner(CircleDot, 10)
+
+local function UpdateCircle()
+    Camera = workspace.CurrentCamera
+    if not Camera then return end
+
+    local inset = GuiService:GetGuiInset()
+    local viewport = Camera.ViewportSize
+
+    Circle.Position = UDim2.fromOffset(
+        viewport.X / 2,
+        viewport.Y / 2 + inset.Y
+    )
+
+    Circle.Size = UDim2.fromOffset(
+        CONFIG.Radius * 2,
+        CONFIG.Radius * 2
+    )
+
+    RadiusText.Text = tostring(CONFIG.Radius)
+end
+
+--========================================================
+-- TARGET SELECTION
+--========================================================
+
+local function IsOverOwnGUI(position)
+    local objects = PlayerGui:GetGuiObjectsAtPosition(
+        position.X,
+        position.Y
+    )
+
+    for _, object in ipairs(objects) do
+        if object:IsDescendantOf(GUI) then
+            return true
         end
     end
 
-    return closest
+    return false
 end
 
--- Tắt khóa
-local function Unlock()
-    Enabled = false
-    Target = nil
-    CameraOffset = nil
+local function FindTarget(position)
+    Camera = workspace.CurrentCamera
+    if not Camera then return nil end
 
-    RunService:UnbindFromRenderStep(CAMERA_BIND)
+    local viewportPosition = GetViewportPosition(position)
 
-    Camera.CameraType = Enum.CameraType.Custom
+    local viewport = Camera.ViewportSize
+    local center = Vector2.new(
+        viewport.X / 2,
+        viewport.Y / 2
+    )
 
-    local char = Player.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local ray = Camera:ViewportPointToRay(
+        viewportPosition.X,
+        viewportPosition.Y
+    )
 
-    if hum then
-        Camera.CameraSubject = hum
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {
+        Player.Character
+    }
+
+    local result = workspace:Raycast(
+        ray.Origin,
+        ray.Direction * 1000,
+        params
+    )
+
+    if not result then return nil end
+
+    local model = result.Instance:FindFirstAncestorOfClass("Model")
+    if not model then return nil end
+
+    local selected = Players:GetPlayerFromCharacter(model)
+
+    if not IsValidTarget(selected) then
+        return nil
     end
 
-    Button.Text = "AIM: OFF"
-    Button.BackgroundColor3 = Color3.fromRGB(20, 130, 90)
+    local root = GetRoot(selected)
+    local point, visible = Camera:WorldToViewportPoint(root.Position)
 
-    Status.Text = "AIM đang tắt"
+    if not visible or point.Z <= 0 then
+        return nil
+    end
+
+    local distance = (
+        Vector2.new(point.X, point.Y) - center
+    ).Magnitude
+
+    if distance > CONFIG.Radius then
+        return nil
+    end
+
+    return selected
 end
 
--- Khóa mục tiêu
-local function Lock(plr)
-    local targetRoot = GetRoot(plr)
-    local char = Player.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    local ownRoot = char and char:FindFirstChild("HumanoidRootPart")
+--========================================================
+-- TARGET DISPLAY
+--========================================================
 
-    if not targetRoot or not hum or not ownRoot then
+local function UpdateTargetDisplay(plr)
+    if not plr then
+        TargetName.Text = "Mục tiêu: Chưa chọn"
+        TargetStatus.Text = "Trạng thái: Chờ chọn"
+        TargetImage.Image = ""
         return
     end
 
-    Target = plr
-    Enabled = true
+    TargetName.Text = "Mục tiêu: " .. plr.DisplayName
+    TargetStatus.Text = "Trạng thái: Đang khóa"
 
-    CameraOffset = ownRoot.CFrame:PointToObjectSpace(
-        Camera.CFrame.Position
-    )
+    task.spawn(function()
+        local success, image = pcall(function()
+            return Players:GetUserThumbnailAsync(
+                plr.UserId,
+                Enum.ThumbnailType.HeadShot,
+                Enum.ThumbnailSize.Size100x100
+            )
+        end)
+
+        if success and Target == plr then
+            TargetImage.Image = image
+        end
+    end)
+end
+
+--========================================================
+-- CAMERA CONTROL
+--========================================================
+
+local function RestoreCamera()
+    Camera = workspace.CurrentCamera
+    if not Camera then return end
+
+    if SavedCameraType then
+        Camera.CameraType = SavedCameraType
+    else
+        Camera.CameraType = Enum.CameraType.Custom
+    end
+
+    if SavedCameraSubject
+        and SavedCameraSubject.Parent then
+
+        Camera.CameraSubject = SavedCameraSubject
+    else
+        local hum = GetHumanoid(Player)
+        if hum then
+            Camera.CameraSubject = hum
+        end
+    end
+
+    SavedCameraType = nil
+    SavedCameraSubject = nil
+    CameraOffset = nil
+end
+
+local function Unlock()
+    Enabled = false
+    Target = nil
+
+    RunService:UnbindFromRenderStep(BIND_NAME)
+
+    Circle.Visible = false
+
+    AimButton.Text = "BẬT AIM"
+    AimButton.BackgroundColor3 = Color3.fromRGB(20, 130, 85)
+
+    Avatar.Text = "HNT"
+    UpdateTargetDisplay(nil)
+
+    RestoreCamera()
+end
+
+local function Lock(plr)
+    if not IsValidTarget(plr) then return end
+
+    Camera = workspace.CurrentCamera
+    if not Camera then return end
+
+    local ownRoot = GetRoot(Player)
+    if not ownRoot then return end
+
+    if not Enabled then
+        SavedCameraType = Camera.CameraType
+        SavedCameraSubject = Camera.CameraSubject
+
+        CameraOffset = ownRoot.CFrame:PointToObjectSpace(
+            Camera.CFrame.Position
+        )
+    end
+
+    Enabled = true
+    Target = plr
 
     Camera.CameraType = Enum.CameraType.Scriptable
 
-    Button.Text = "AIM: ON"
-    Button.BackgroundColor3 = Color3.fromRGB(20, 200, 120)
+    Circle.Visible = true
 
-    Status.Text = "Đang khóa: " .. plr.Name
+    AimButton.Text = "TẮT AIM"
+    AimButton.BackgroundColor3 = Color3.fromRGB(150, 55, 55)
 
-    RunService:UnbindFromRenderStep(CAMERA_BIND)
+    Avatar.Text = "AIM"
+    UpdateTargetDisplay(plr)
+
+    RunService:UnbindFromRenderStep(BIND_NAME)
 
     RunService:BindToRenderStep(
-        CAMERA_BIND,
+        BIND_NAME,
         Enum.RenderPriority.Camera.Value + 1,
         function()
-            if not Enabled or not Target then
+            Camera = workspace.CurrentCamera
+
+            if not Camera or not Enabled then
                 return
             end
 
-            local root = GetRoot(Target)
+            if not IsValidTarget(Target) then
+                Unlock()
+                return
+            end
 
-            local myCharacter = Player.Character
-            local myHumanoid = myCharacter
-                and myCharacter:FindFirstChildOfClass("Humanoid")
+            local ownRootNow = GetRoot(Player)
+            local ownHumanoid = GetHumanoid(Player)
+            local targetRoot = GetRoot(Target)
 
-            local myRoot = myCharacter
-                and myCharacter:FindFirstChild("HumanoidRootPart")
-
-            if not root or not myHumanoid
-                or myHumanoid.Health <= 0 or not myRoot then
+            if not ownRootNow
+                or not ownHumanoid
+                or ownHumanoid.Health <= 0
+                or not targetRoot then
 
                 Unlock()
                 return
             end
 
-            -- Camera tiếp tục theo nhân vật của mình
-            local cameraPosition = myRoot.CFrame:PointToWorldSpace(
-                CameraOffset
+            -- Camera follows own character
+            local cameraPosition
+
+            if CONFIG.CameraFollow and CameraOffset then
+                cameraPosition = ownRootNow.CFrame:PointToWorldSpace(
+                    CameraOffset
+                )
+            else
+                cameraPosition = Camera.CFrame.Position
+            end
+
+            -- Look toward selected target
+            local head = GetHead(Target)
+            local aimPosition = head
+                and head.Position
+                or targetRoot.Position
+
+            aimPosition += Vector3.new(
+                0,
+                CONFIG.CameraHeight,
+                0
             )
 
-            -- Camera chỉ hướng theo mục tiêu đã chọn
+            Camera.CameraType = Enum.CameraType.Scriptable
+
             Camera.CFrame = CFrame.lookAt(
                 cameraPosition,
-                root.Position
+                aimPosition
             )
+
+            UpdateCircle()
         end
     )
 end
 
--- Nút bật / tắt
-Button.Activated:Connect(function()
+--========================================================
+-- AIM BUTTON
+--========================================================
+
+local function ToggleAim()
     if Enabled then
         Unlock()
-    else
-        Enabled = true
-        Button.Text = "AIM: ON"
-        Button.BackgroundColor3 = Color3.fromRGB(20, 200, 120)
-        Status.Text = "Chạm vào người chơi"
+        return
     end
+
+    local hum = GetHumanoid(Player)
+    if not hum or hum.Health <= 0 then return end
+
+    Enabled = true
+    Circle.Visible = true
+
+    AimButton.Text = "TẮT AIM"
+    AimButton.BackgroundColor3 = Color3.fromRGB(150, 55, 55)
+
+    Avatar.Text = "AIM"
+    Status.Text = "Chạm vào người chơi"
+
+    UpdateCircle()
+end
+
+AimButton.Activated:Connect(ToggleAim)
+
+Avatar.Activated:Connect(function()
+    Panel.Visible = not Panel.Visible
 end)
 
--- Chọn mục tiêu bằng chạm / click
-UIS.InputBegan:Connect(function(input)
-    if not Enabled then return end
+Close.Activated:Connect(function()
+    Panel.Visible = false
+end)
+
+--========================================================
+-- RADIUS
+--========================================================
+
+Minus.Activated:Connect(function()
+    CONFIG.Radius = math.max(
+        CONFIG.MinRadius,
+        CONFIG.Radius - CONFIG.RadiusStep
+    )
+
+    UpdateCircle()
+end)
+
+Plus.Activated:Connect(function()
+    CONFIG.Radius = math.min(
+        CONFIG.MaxRadius,
+        CONFIG.Radius + CONFIG.RadiusStep
+    )
+
+    UpdateCircle()
+end)
+
+--========================================================
+-- TARGET INPUT
+--========================================================
+
+UIS.InputBegan:Connect(function(input, processed)
+    if not Enabled or processed then return end
 
     local inputType = input.UserInputType
 
@@ -237,31 +632,89 @@ UIS.InputBegan:Connect(function(input)
         input.Position.Y
     )
 
-    if IsOverButton(position) then return end
+    if IsOverOwnGUI(position) then return end
 
     local selected = FindTarget(position)
 
-    -- Chỉ đổi mục tiêu khi người chơi chủ động chạm
-    -- vào vị trí một người chơi khác
+    -- Only change target after manual selection
     if selected then
         Lock(selected)
     end
 end)
 
--- Người chơi rời game
+--========================================================
+-- DRAG UI
+--========================================================
+
+local function MakeDraggable(object, handle)
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.Touch
+            and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+            return
+        end
+
+        Dragging = true
+        DragObject = object
+
+        DragStart = input.Position
+        StartPosition = object.Position
+    end)
+end
+
+MakeDraggable(Panel, Header)
+MakeDraggable(Avatar, Avatar)
+
+UIS.InputChanged:Connect(function(input)
+    if not Dragging or not DragObject then return end
+
+    local validInput =
+        input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch
+
+    if not validInput then return end
+
+    local delta = input.Position - DragStart
+
+    DragObject.Position = UDim2.new(
+        StartPosition.X.Scale,
+        StartPosition.X.Offset + delta.X,
+        StartPosition.Y.Scale,
+        StartPosition.Y.Offset + delta.Y
+    )
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+
+        Dragging = false
+        DragObject = nil
+    end
+end)
+
+--========================================================
+-- PLAYER EVENTS
+--========================================================
+
 Players.PlayerRemoving:Connect(function(plr)
     if plr == Target then
         Unlock()
     end
 end)
 
--- Nhân vật của mình hồi sinh
 Player.CharacterAdded:Connect(function()
     Unlock()
 end)
 
--- Khởi tạo trạng thái
-Button.Text = "AIM: OFF"
-Status.Text = "AIM đang tắt"
+Player.CharacterRemoving:Connect(function()
+    Unlock()
+end)
 
-print("[HNT] AIM LOCK V3 READY")
+--========================================================
+-- INITIALIZATION
+--========================================================
+
+UpdateCircle()
+UpdateTargetDisplay(nil)
+
+print("[HNT] Aim Lock V4 loaded successfully")
