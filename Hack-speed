@@ -258,7 +258,8 @@ Label(
 )
 
 --====================================================
--- GEAR RETICLE
+-- GEAR RETICLE V5.2
+-- Tâm trong suốt, viền đen
 --====================================================
 
 local Reticle = Instance.new("Frame")
@@ -273,7 +274,7 @@ Reticle.Visible = false
 Reticle.ZIndex = 20
 Reticle.Parent = GUI
 
--- Outer white ring
+-- Vành ngoài trắng
 local Outer = Instance.new("Frame")
 Outer.Name = "OuterRing"
 Outer.Size = UDim2.fromScale(0.82, 0.82)
@@ -285,6 +286,44 @@ Outer.Parent = Reticle
 
 Corner(Outer, 100)
 Stroke(Outer, Color3.new(0, 0, 0), 4)
+
+-- Tâm trong suốt
+local Inner = Instance.new("Frame")
+Inner.Name = "InnerRing"
+Inner.Size = UDim2.fromScale(0.76, 0.76)
+Inner.AnchorPoint = Vector2.new(0.5, 0.5)
+Inner.Position = UDim2.fromScale(0.5, 0.5)
+Inner.BackgroundTransparency = 1
+Inner.ZIndex = 22
+Inner.Parent = Outer
+
+Corner(Inner, 100)
+Stroke(Inner, Color3.new(0, 0, 0), 4)
+
+-- Sáu chấu trắng viền đen
+for i = 0, 5 do
+    local angle = math.rad(i * 60 - 90)
+
+    local tab = Instance.new("Frame")
+    tab.Name = "GearTab" .. i
+    tab.AnchorPoint = Vector2.new(0.5, 0.5)
+    tab.Size = UDim2.fromOffset(18, 25)
+
+    tab.Position = UDim2.new(
+        0.5,
+        math.cos(angle) * 48,
+        0.5,
+        math.sin(angle) * 48
+    )
+
+    tab.Rotation = i * 60
+    tab.BackgroundColor3 = Color3.new(1, 1, 1)
+    tab.ZIndex = 24
+    tab.Parent = Reticle
+
+    Corner(tab, 4)
+    Stroke(tab, Color3.new(0, 0, 0), 3)
+end
 
 -- Inner ring
 local Inner = Instance.new("Frame")
