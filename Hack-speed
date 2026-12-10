@@ -1,553 +1,404 @@
 
--- HNT V7 | AURORA SOFT AIM
--- LocalScript trong StarterPlayerScripts
--- NPC: Workspace > HNT_Targets
--- Mỗi NPC cần Model + Humanoid + HumanoidRootPart.
+-- HNT AIM ASSIST V1
+-- LocalScript: StarterPlayer > StarterPlayerScripts
+-- Dành cho Roblox Studio và game do bạn phát triển.
+-- Mục tiêu hợp lệ: NPC trong Workspace.HNT_Targets.
 
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
-local LP = Players.LocalPlayer
-local Camera = workspace.CurrentCamera
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
 
-local SPEED_DEFAULT = 16
-local AIM_RADIUS = 110
-local AIM_REFRESH = 0.12
-local AIM_SMOOTHNESS = 0.18
+local TARGET_FOLDER = workspace:WaitForChild("HNT_Targets", 10)
 
-local speedValue = 16
-local speedEnabled = false
-local aimEnabled = false
-local circleEnabled = false
-local target = nil
-local scanClock = 0
+local CONFIG = {
+    FOV_RADIUS = 130,
+    SMOOTHNESS = 0.13,
+    SCAN_INTERVAL = 0.12,
+    AIM_ENABLED = false,
+}
 
-local RENDER_NAME = "HNT_V7_SoftAim"
-
-local function getCharacter()
-    return LP.Character
+if not TARGET_FOLDER then
+    warn("[HNT AIM] Không tìm thấy Workspace.HNT_Targets")
+    return
 end
 
-local function getHumanoid(model)
-    return model and model:FindFirstChildOfClass("Humanoid")
+local old = player.PlayerGui:FindFirstChild("HNTAimAssist")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "HNTAimAssist"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = player.PlayerGui
+
+local function corner(obj, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius)
+    c.Parent = obj
 end
 
-local function getRoot(model)
-    return model and model:FindFirstChild("HumanoidRootPart")
+local function stroke(obj, color, thickness)
+    local s = Instance.new("UIStroke")
+    s.Color = color
+    s.Thickness = thickness or 1
+    s.Parent = obj
 end
 
-local function alive(model)
-    local h = getHumanoid(model)
-    return h and h.Health > 0 and getRoot(model) ~= nil
-end
+local green = Color3.fromRGB(65, 220, 135)
+local dark = Color3.fromRGB(15, 22, 20)
+local panel = Color3.fromRGB(24, 34, 29)
 
-local function applySpeed()
-    local h = getHumanoid(getCharacter())
-    if h then
-        h.WalkSpeed = speedEnabled and speedValue or SPEED_DEFAULT
-    end
-end
+-- Menu
+local menu = Instance.new("Frame")
+menu.Size = UDim2.fromOffset(320, 320)
+menu.Position = UDim2.new(0.5, -160, 0.5, -160)
+menu.BackgroundColor3 = dark
+menu.BorderSizePixel = 0
+menu.Parent = gui
+corner(menu, 14)
+stroke(menu, green, 1.5)
 
-local function restoreCamera()
-    RunService:UnbindFromRenderStep(RENDER_NAME)
+-- Header
+local header = Instance.new("TextLabel")
+header.Size = UDim2.new(1, 0, 0, 48)
+header.BackgroundColor3 = panel
+header.Text = "HNT AIM ASSIST  V1"
+header.TextColor3 = green
+header.Font = Enum.Font.GothamBold
+header.TextSize = 16
+header.Parent = menu
+corner(header, 12)
 
-    Camera.CameraType = Enum.CameraType.Custom
-
-    local h = getHumanoid(getCharacter())
-    if h then
-        Camera.CameraSubject = h
-    end
-end
-
-local function stopTracking()
-    target = nil
-    circleEnabled = false
-    restoreCamera()
-end
-
-local function make(class, properties, parent)
-    local obj = Instance.new(class)
-
-    for key, value in pairs(properties) do
-        obj[key] = value
-    end
-
-    obj.Parent = parent
-    return obj
-end
-
-local function rounded(object, radius)
-    make("UICorner", {
-        CornerRadius = UDim.new(0, radius)
-    }, object)
-end
-
--- GUI
-local gui = make("ScreenGui", {
-    Name = "HNT_V7",
-    ResetOnSpawn = false,
-    IgnoreGuiInset = true
-}, LP:WaitForChild("PlayerGui"))
-
--- LOADING SCREEN
-local loading = make("Frame", {
-    Size = UDim2.fromScale(1, 1),
-    BackgroundColor3 = Color3.fromRGB(10, 18, 14),
-    BorderSizePixel = 0
-}, gui)
-
-make("TextLabel", {
-    Position = UDim2.new(0.1, 0, 0.31, 0),
-    Size = UDim2.new(0.8, 0, 0, 45),
-    BackgroundTransparency = 1,
-    Text = "Huỳnh Nhật Thái",
-    TextColor3 = Color3.fromRGB(110, 235, 155),
-    Font = Enum.Font.GothamBold,
-    TextSize = 25
-}, loading)
-
-make("TextLabel", {
-    Position = UDim2.new(0.1, 0, 0.39, 0),
-    Size = UDim2.new(0.8, 0, 0, 30),
-    BackgroundTransparency = 1,
-    Text = "Fix lag v1",
-    TextColor3 = Color3.new(1, 1, 1),
-    Font = Enum.Font.Gotham,
-    TextSize = 17
-}, loading)
-
-local progressBack = make("Frame", {
-    Position = UDim2.new(0.12, 0, 0.51, 0),
-    Size = UDim2.new(0.76, 0, 0, 12),
-    BackgroundColor3 = Color3.fromRGB(35, 50, 40),
-    BorderSizePixel = 0
-}, loading)
-rounded(progressBack, 20)
-
-local progress = make("Frame", {
-    Size = UDim2.fromScale(0, 1),
-    BackgroundColor3 = Color3.fromRGB(85, 220, 135),
-    BorderSizePixel = 0
-}, progressBack)
-rounded(progress, 20)
-
-local percent = make("TextLabel", {
-    Position = UDim2.new(0.1, 0, 0.55, 0),
-    Size = UDim2.new(0.8, 0, 0, 25),
-    BackgroundTransparency = 1,
-    Text = "0%",
-    TextColor3 = Color3.new(1, 1, 1),
-    Font = Enum.Font.Gotham,
-    TextSize = 13
-}, loading)
-
--- DASHBOARD
-local main = make("Frame", {
-    Name = "Dashboard",
-    Size = UDim2.fromOffset(320, 320),
-    Position = UDim2.new(0.5, -160, 0.5, -160),
-    BackgroundColor3 = Color3.fromRGB(14, 23, 19),
-    BorderSizePixel = 0,
-    Active = true,
-    Visible = false
-}, gui)
-rounded(main, 14)
-
-make("UIStroke", {
-    Color = Color3.fromRGB(65, 200, 120),
-    Thickness = 1.5
-}, main)
-
-local function button(text, pos, size)
-    local b = make("TextButton", {
-        Position = pos,
-        Size = size,
-        BackgroundColor3 = Color3.fromRGB(30, 53, 40),
-        TextColor3 = Color3.fromRGB(235, 255, 240),
-        Text = text,
-        Font = Enum.Font.GothamSemibold,
-        TextSize = 14,
-        BorderSizePixel = 0
-    }, main)
-
-    rounded(b, 8)
+local function makeButton(parent, text, position, size)
+    local b = Instance.new("TextButton")
+    b.Position = position
+    b.Size = size
+    b.BackgroundColor3 = panel
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Text = text
+    b.Font = Enum.Font.GothamSemibold
+    b.TextSize = 14
+    b.AutoButtonColor = true
+    b.Parent = parent
+    corner(b, 9)
     return b
 end
 
-local title = make("TextLabel", {
-    Position = UDim2.fromOffset(12, 5),
-    Size = UDim2.new(1, -60, 0, 35),
-    BackgroundTransparency = 1,
-    Text = "HNT V7 | AURORA",
-    TextColor3 = Color3.fromRGB(100, 235, 150),
-    TextXAlignment = Enum.TextXAlignment.Left,
-    Font = Enum.Font.GothamBold,
-    TextSize = 17
-}, main)
+local status = Instance.new("TextLabel")
+status.Position = UDim2.fromOffset(18, 65)
+status.Size = UDim2.new(1, -36, 0, 35)
+status.BackgroundTransparency = 1
+status.Text = "Trạng thái: Đang tắt"
+status.TextColor3 = Color3.fromRGB(210, 220, 215)
+status.Font = Enum.Font.Gotham
+status.TextSize = 13
+status.Parent = menu
 
-local minimize = button(
-    "—",
-    UDim2.new(1, -43, 0, 7),
-    UDim2.fromOffset(32, 28)
+local aimButton = makeButton(
+    menu, "BẬT AIM",
+    UDim2.fromOffset(18, 112),
+    UDim2.new(1, -36, 0, 42)
 )
 
-make("TextLabel", {
-    Position = UDim2.fromOffset(15, 45),
-    Size = UDim2.new(1, -30, 0, 25),
-    BackgroundTransparency = 1,
-    Text = "Tốc độ di chuyển",
-    TextColor3 = Color3.new(1, 1, 1),
-    Font = Enum.Font.Gotham,
-    TextSize = 14
-}, main)
-
-local speedBox = make("TextBox", {
-    Position = UDim2.fromOffset(15, 75),
-    Size = UDim2.new(1, -30, 0, 36),
-    BackgroundColor3 = Color3.fromRGB(27, 40, 32),
-    TextColor3 = Color3.new(1, 1, 1),
-    PlaceholderText = "Nhập tốc độ 1 - 1000",
-    Text = "16",
-    ClearTextOnFocus = false,
-    Font = Enum.Font.Gotham,
-    TextSize = 14
-}, main)
-
-local speedToggle = button(
-    "Bật tốc độ",
-    UDim2.fromOffset(15, 122),
-    UDim2.new(0.5, -22, 0, 36)
+local fovButton = makeButton(
+    menu, "Bán kính FOV: 130",
+    UDim2.fromOffset(18, 166),
+    UDim2.new(1, -36, 0, 42)
 )
 
-local speedReset = button(
-    "Đặt lại",
-    UDim2.new(0.5, 7, 0, 122),
-    UDim2.new(0.5, -22, 0, 36)
+local minimize = makeButton(
+    menu, "Thu nhỏ menu",
+    UDim2.fromOffset(18, 220),
+    UDim2.new(1, -36, 0, 38)
 )
 
-local aimToggle = button(
-    "Aim: TẮT",
-    UDim2.fromOffset(15, 170),
-    UDim2.new(1, -30, 0, 38)
+local info = Instance.new("TextLabel")
+info.Position = UDim2.fromOffset(18, 270)
+info.Size = UDim2.new(1, -36, 0, 35)
+info.BackgroundTransparency = 1
+info.Text = "Hỗ trợ NPC trong HNT_Targets"
+info.TextColor3 = green
+info.Font = Enum.Font.Gotham
+info.TextSize = 11
+info.Parent = menu
+
+-- Avatar HNT
+local avatar = makeButton(
+    gui, "HNT",
+    UDim2.new(0, 15, 0.5, -25),
+    UDim2.fromOffset(52, 52)
 )
+avatar.Visible = false
+avatar.TextSize = 15
+avatar.TextColor3 = green
+stroke(avatar, green, 1.5)
 
-local radiusButton = button(
-    "Bán kính: 110",
-    UDim2.fromOffset(15, 218),
-    UDim2.new(1, -30, 0, 34)
+-- Avatar AIM
+local aimAvatar = makeButton(
+    gui, "AIM",
+    UDim2.new(1, -75, 0.5, -25),
+    UDim2.fromOffset(60, 48)
 )
+aimAvatar.TextColor3 = green
+stroke(aimAvatar, green, 1.5)
 
-local info = make("TextLabel", {
-    Position = UDim2.fromOffset(15, 260),
-    Size = UDim2.new(1, -30, 0, 45),
-    BackgroundTransparency = 1,
-    Text = "Mục tiêu: Chưa chọn",
-    TextColor3 = Color3.fromRGB(150, 220, 170),
-    Font = Enum.Font.Gotham,
-    TextSize = 12
-}, main)
+-- FOV
+local fov = Instance.new("Frame")
+fov.Name = "FOV"
+fov.AnchorPoint = Vector2.new(0.5, 0.5)
+fov.Position = UDim2.fromScale(0.5, 0.5)
+fov.Size = UDim2.fromOffset(
+    CONFIG.FOV_RADIUS * 2,
+    CONFIG.FOV_RADIUS * 2
+)
+fov.BackgroundTransparency = 1
+fov.Visible = false
+fov.Parent = gui
+corner(fov, CONFIG.FOV_RADIUS)
+stroke(fov, green, 1.5)
 
--- AVATAR MENU
-local menuAvatar = make("TextButton", {
-    Name = "HNT_Avatar",
-    Size = UDim2.fromOffset(52, 52),
-    Position = UDim2.new(0, 15, 0.5, -26),
-    BackgroundColor3 = Color3.fromRGB(20, 90, 52),
-    Text = "HNT",
-    TextColor3 = Color3.new(1, 1, 1),
-    Font = Enum.Font.GothamBold,
-    TextSize = 16,
-    Visible = false,
-    Active = true
-}, gui)
-rounded(menuAvatar, 26)
+-- Kéo thả giao diện và avatar
+local function draggable(object, handle)
+    handle = handle or object
 
--- AVATAR AIM
-local aimAvatar = make("TextButton", {
-    Name = "AIM_Avatar",
-    Size = UDim2.fromOffset(52, 52),
-    Position = UDim2.new(1, -70, 0.5, -26),
-    BackgroundColor3 = Color3.fromRGB(25, 100, 60),
-    Text = "AIM",
-    TextColor3 = Color3.new(1, 1, 1),
-    Font = Enum.Font.GothamBold,
-    TextSize = 15,
-    Visible = false,
-    Active = true
-}, gui)
-rounded(aimAvatar, 26)
-
-make("UIStroke", {
-    Color = Color3.fromRGB(100, 245, 150),
-    Thickness = 1.5
-}, aimAvatar)
-
--- AIM CIRCLE
-local circle = make("Frame", {
-    Name = "AimCircle",
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(AIM_RADIUS * 2, AIM_RADIUS * 2),
-    BackgroundTransparency = 1,
-    Visible = false
-}, gui)
-rounded(circle, 500)
-
-make("UIStroke", {
-    Color = Color3.fromRGB(90, 240, 150),
-    Thickness = 2
-}, circle)
-
--- TÌM NPC GẦN TÂM
-local function findTarget()
-    local folder = workspace:FindFirstChild("HNT_Targets")
-    if not folder then return nil end
-
-    local viewport = Camera.ViewportSize
-    local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
-
-    local best
-    local bestDistance = AIM_RADIUS
-
-    for _, model in ipairs(folder:GetChildren()) do
-        if model:IsA("Model") and alive(model) then
-            local screen, visible =
-                Camera:WorldToViewportPoint(getRoot(model).Position)
-
-            if visible and screen.Z > 0 then
-                local distance = (
-                    Vector2.new(screen.X, screen.Y) - center
-                ).Magnitude
-
-                if distance <= bestDistance then
-                    bestDistance = distance
-                    best = model
-                end
-            end
-        end
-    end
-
-    return best
-end
-
--- AIM CAMERA TRACKING
-local function startTracking()
-    circleEnabled = true
-    target = nil
-    scanClock = 0
-
-    circle.Visible = true
-    Camera.CameraType = Enum.CameraType.Scriptable
-
-    RunService:UnbindFromRenderStep(RENDER_NAME)
-
-    RunService:BindToRenderStep(
-        RENDER_NAME,
-        Enum.RenderPriority.Camera.Value + 1,
-        function(dt)
-            if not aimEnabled or not circleEnabled then return end
-
-            local char = getCharacter()
-            local myRoot = getRoot(char)
-
-            if not alive(char) or not myRoot then
-                stopTracking()
-                aimToggle.Text = "Aim: TẮT"
-                aimAvatar.Visible = false
-                return
-            end
-
-            scanClock += dt
-
-            if scanClock >= AIM_REFRESH then
-                scanClock = 0
-
-                if not target or not alive(target) then
-                    target = findTarget()
-                end
-            end
-
-            if target and alive(target) then
-                local targetRoot = getRoot(target)
-
-                local cameraPosition =
-                    myRoot.Position
-                    + myRoot.CFrame:VectorToWorldSpace(
-                        Vector3.new(0, 5, 12)
-                    )
-
-                local desired = CFrame.lookAt(
-                    cameraPosition,
-                    targetRoot.Position + Vector3.new(0, 1.5, 0)
-                )
-
-                Camera.CFrame = Camera.CFrame:Lerp(
-                    desired,
-                    math.clamp(AIM_SMOOTHNESS * 60 * dt, 0, 1)
-                )
-
-                info.Text = "Mục tiêu: " .. target.Name
-            else
-                target = nil
-                info.Text = "Mục tiêu: Chưa chọn"
-            end
-        end
-    )
-end
-
-local function stopTracking()
-    circleEnabled = false
-    target = nil
-    circle.Visible = false
-    restoreCamera()
-    info.Text = "Mục tiêu: Chưa chọn"
-end
-
--- SPEED
-speedBox.FocusLost:Connect(function()
-    local value = tonumber(speedBox.Text)
-
-    if value then
-        speedValue = math.clamp(
-            math.floor(value),
-            1,
-            SPEED_MAX
-        )
-    end
-
-    speedBox.Text = tostring(speedValue)
-    applySpeed()
-end)
-
-speedToggle.Activated:Connect(function()
-    speedEnabled = not speedEnabled
-    speedToggle.Text = speedEnabled and "Tắt tốc độ" or "Bật tốc độ"
-    applySpeed()
-end)
-
-speedReset.Activated:Connect(function()
-    speedValue = SPEED_DEFAULT
-    speedBox.Text = "16"
-    applySpeed()
-end)
-
--- AIM BẬT/TẮT
-aimToggle.Activated:Connect(function()
-    aimEnabled = not aimEnabled
-
-    aimToggle.Text = aimEnabled and "Aim: BẬT" or "Aim: TẮT"
-    aimAvatar.Visible = aimEnabled
-
-    if not aimEnabled then
-        stopTracking()
-    end
-end)
-
-aimAvatar.Activated:Connect(function()
-    if not aimEnabled then return end
-
-    if circleEnabled then
-        stopTracking()
-    else
-        startTracking()
-    end
-end)
-
-radiusButton.Activated:Connect(function()
-    AIM_RADIUS =
-        AIM_RADIUS == 110 and 160
-        or AIM_RADIUS == 160 and 220
-        or 110
-
-    circle.Size = UDim2.fromOffset(
-        AIM_RADIUS * 2,
-        AIM_RADIUS * 2
-    )
-
-    radiusButton.Text = "Bán kính: " .. AIM_RADIUS
-end)
-
--- THU NHỎ MENU
-minimize.Activated:Connect(function()
-    main.Visible = false
-    menuAvatar.Visible = true
-end)
-
-menuAvatar.Activated:Connect(function()
-    main.Visible = true
-    menuAvatar.Visible = false
-end)
-
--- KÉO THẢ
-local function draggable(frame, handle)
     local dragging = false
+    local startPos
     local startInput
-    local startPosition
+    local activeInput
 
     handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-
+        or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             startInput = input.Position
-            startPosition = frame.Position
+            startPos = object.Position
+            activeInput = input
         end
     end)
 
-    UIS.InputChanged:Connect(function(input)
-        if dragging and (
-            input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch
-        ) then
+    UserInputService.InputChanged:Connect(function(input)
+        if not dragging then return end
+
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+            if activeInput.UserInputType == Enum.UserInputType.Touch
+            and input ~= activeInput then
+                return
+            end
 
             local delta = input.Position - startInput
-
-            frame.Position = UDim2.new(
-                startPosition.X.Scale,
-                startPosition.X.Offset + delta.X,
-                startPosition.Y.Scale,
-                startPosition.Y.Offset + delta.Y
+            object.Position = UDim2.new(
+                startPos.X.Scale,
+                startPos.X.Offset + delta.X,
+                startPos.Y.Scale,
+                startPos.Y.Offset + delta.Y
             )
         end
     end)
 
-    UIS.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
+    UserInputService.InputEnded:Connect(function(input)
+        if input == activeInput
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
             dragging = false
+            activeInput = nil
         end
     end)
 end
 
-draggable(main, title)
-draggable(menuAvatar, menuAvatar)
-draggable(aimAvatar, aimAvatar)
+draggable(menu, header)
+draggable(avatar)
+draggable(aimAvatar)
 
--- LOADING 0-100%, TỰ MỞ MENU
-task.spawn(function()
-    for i = 0, 100 do
-        progress.Size = UDim2.fromScale(i / 100, 1)
-        percent.Text = i .. "%"
-        task.wait(0.025)
+-- Điều khiển menu
+avatar.Activated:Connect(function()
+    menu.Visible = true
+    avatar.Visible = false
+end)
+
+minimize.Activated:Connect(function()
+    menu.Visible = false
+    avatar.Visible = true
+end)
+
+local function setAim(enabled)
+    CONFIG.AIM_ENABLED = enabled
+    fov.Visible = enabled
+    aimButton.Text = enabled and "TẮT AIM" or "BẬT AIM"
+    aimAvatar.BackgroundColor3 = enabled and
+        Color3.fromRGB(35, 75, 53) or panel
+
+    status.Text = enabled and
+        "Trạng thái: Đang tìm NPC" or
+        "Trạng thái: Đang tắt"
+end
+
+aimButton.Activated:Connect(function()
+    setAim(not CONFIG.AIM_ENABLED)
+end)
+
+aimAvatar.Activated:Connect(function()
+    setAim(not CONFIG.AIM_ENABLED)
+end)
+
+fovButton.Activated:Connect(function()
+    if CONFIG.FOV_RADIUS == 130 then
+        CONFIG.FOV_RADIUS = 180
+    elseif CONFIG.FOV_RADIUS == 180 then
+        CONFIG.FOV_RADIUS = 230
+    else
+        CONFIG.FOV_RADIUS = 130
     end
 
-    loading:Destroy()
-    main.Visible = true
+    fov.Size = UDim2.fromOffset(
+        CONFIG.FOV_RADIUS * 2,
+        CONFIG.FOV_RADIUS * 2
+    )
+
+    fovButton.Text = "Bán kính FOV: " ..
+        tostring(CONFIG.FOV_RADIUS)
 end)
 
--- RESPAWN
-LP.CharacterAdded:Connect(function(char)
-    stopTracking()
-    aimEnabled = false
+-- Tìm NPC hợp lệ
+local currentTarget = nil
+local scanClock = 0
 
-    aimToggle.Text = "Aim: TẮT"
-    aimAvatar.Visible = false
+local function getTargetPart(model)
+    if not model or not model:IsA("Model") then
+        return nil
+    end
 
-    local h = char:WaitForChild("Humanoid")
-    h.WalkSpeed = speedEnabled and speedValue or SPEED_DEFAULT
+    local humanoid = model:FindFirstChildOfClass("Humanoid")
+    local root = model:FindFirstChild("HumanoidRootPart")
+        or model:FindFirstChild("Head")
+
+    if not humanoid or humanoid.Health <= 0 or not root then
+        return nil
+    end
+
+    return root
+end
+
+local function findNearestTarget()
+    local center = Vector2.new(
+        camera.ViewportSize.X / 2,
+        camera.ViewportSize.Y / 2
+    )
+
+    local bestTarget = nil
+    local bestDistance = CONFIG.FOV_RADIUS
+
+    for _, npc in ipairs(TARGET_FOLDER:GetChildren()) do
+        local part = getTargetPart(npc)
+
+        if part then
+            local screenPos, visible =
+                camera:WorldToViewportPoint(part.Position)
+
+            if visible and screenPos.Z > 0 then
+                local distance = (
+                    Vector2.new(screenPos.X, screenPos.Y) - center
+                ).Magnitude
+
+                if distance < bestDistance then
+                    bestDistance = distance
+                    bestTarget = npc
+                end
+            end
+        end
+    end
+
+    return bestTarget
+end
+
+-- Camera assist: giữ CameraType.Custom để vẫn xoay camera thủ công.
+local function characterAlive()
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    return hum and hum.Health > 0
+end
+
+local bindName = "HNTAimCameraAssist"
+
+RunService:UnbindFromRenderStep(bindName)
+
+RunService:BindToRenderStep(
+    bindName,
+    Enum.RenderPriority.Camera.Value + 1,
+    function(dt)
+        if not CONFIG.AIM_ENABLED then
+            currentTarget = nil
+            return
+        end
+
+        if not characterAlive() then
+            currentTarget = nil
+            status.Text = "Trạng thái: Chờ hồi sinh"
+            return
+        end
+
+        scanClock += dt
+
+        if scanClock >= CONFIG.SCAN_INTERVAL then
+            scanClock = 0
+
+            local part = getTargetPart(currentTarget)
+
+            if not part then
+                currentTarget = findNearestTarget()
+            else
+                local screenPos, visible =
+                    camera:WorldToViewportPoint(part.Position)
+
+                local center = Vector2.new(
+                    camera.ViewportSize.X / 2,
+                    camera.ViewportSize.Y / 2
+                )
+
+                local distance = (
+                    Vector2.new(screenPos.X, screenPos.Y) - center
+                ).Magnitude
+
+                if not visible or screenPos.Z <= 0
+                or distance > CONFIG.FOV_RADIUS then
+                    currentTarget = findNearestTarget()
+                end
+            end
+        end
+
+        local part = getTargetPart(currentTarget)
+
+        if not part then
+            status.Text = "Trạng thái: Không có NPC"
+            return
+        end
+
+        status.Text = "Trạng thái: Đang theo NPC"
+
+        local currentCFrame = camera.CFrame
+        local desired = CFrame.lookAt(
+            currentCFrame.Position,
+            part.Position
+        )
+
+        local alpha = 1 - math.pow(
+            1 - CONFIG.SMOOTHNESS,
+            math.clamp(dt * 60, 0, 2)
+        )
+
+        camera.CFrame = currentCFrame:Lerp(desired, alpha)
+    end
+)
+
+-- Dọn mục tiêu khi hồi sinh
+player.CharacterAdded:Connect(function()
+    currentTarget = nil
 end)
 
-LP.CharacterRemoving:Connect(stopTracking)
+script.Destroying:Connect(function()
+    RunService:UnbindFromRenderStep(bindName)
+end)
 
-applySpeed()
+print("[HNT AIM] Standalone V1 loaded")
