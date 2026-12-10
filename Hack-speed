@@ -1,118 +1,73 @@
--- HNT AIM LOCK
--- LocalScript trong StarterPlayerScripts
+-- HNT STRICT AIM LOCK
 
-local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
+local UserGameSettings = UserSettings():GetService("UserGameSettings")
 
-local player = Players.LocalPlayer
-local camera = workspace.CurrentCamera
+local savedCameraType
+local savedMouseBehavior
+local savedRotationType
 
-local enabled = false
-local target = nil
-local radius = 180
+local function lockCamera(plr)
+    if not validTarget(plr) then return end
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "HNTAim"
-gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
+    target = plr
 
-local button = Instance.new("TextButton")
-button.Size = UDim2.fromOffset(65, 50)
-button.Position = UDim2.new(0.82, 0, 0.65, 0)
-button.Text = "AIM"
-button.TextScaled = true
-button.BackgroundColor3 = Color3.fromRGB(25, 180, 110)
-button.TextColor3 = Color3.new(1,1,1)
-button.Parent = gui
+    savedCameraType = camera.CameraType
+    savedMouseBehavior = UIS.MouseBehavior
+    savedRotationType = UserGameSettings.RotationType
 
-local circle = Instance.new("Frame")
-circle.Size = UDim2.fromOffset(radius * 2, radius * 2)
-circle.AnchorPoint = Vector2.new(0.5, 0.5)
-circle.Position = UDim2.fromScale(0.5, 0.5)
-circle.BackgroundTransparency = 1
-circle.Visible = false
-circle.Parent = gui
-
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(1, 0)
-corner.Parent = circle
-
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(0, 255, 140)
-stroke.Thickness = 2
-stroke.Parent = circle
-
-local function validTarget(plr)
-    local char = plr and plr.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-
-    return hum and hum.Health > 0 and root
+    camera.CameraType = Enum.CameraType.Scriptable
 end
 
-local function getTarget(inputPosition)
-    local closest = nil
-    local shortest = math.huge
+local function unlockCamera()
+    target = nil
 
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= player and validTarget(plr) then
-            local root = plr.Character.HumanoidRootPart
-            local pos, visible = camera:WorldToViewportPoint(root.Position)
+    camera.CameraType = Enum.CameraType.Custom
 
-            if visible then
-                local distance = (Vector2.new(pos.X, pos.Y) - inputPosition).Magnitude
-
-                if distance < shortest and distance <= radius then
-                    shortest = distance
-                    closest = plr
-                end
-            end
-        end
+    if savedMouseBehavior then
+        UIS.MouseBehavior = savedMouseBehavior
     end
 
-    return closest
+    if savedRotationType then
+        UserGameSettings.RotationType = savedRotationType
+    end
 end
 
-button.MouseButton1Click:Connect(function()
-    enabled = not enabled
-    target = nil
-    circle.Visible = enabled
-    button.Text = enabled and "AIM ON" or "AIM"
-end)
-
 UIS.InputBegan:Connect(function(input, processed)
-    if processed or not enabled then return end
+    if not enabled then return end
 
     if input.UserInputType == Enum.UserInputType.Touch
     or input.UserInputType == Enum.UserInputType.MouseButton1 then
 
-        target = getTarget(Vector2.new(input.Position.X, input.Position.Y))
+        local selected = getTarget(
+            Vector2.new(input.Position.X, input.Position.Y)
+        )
+
+        if selected then
+            lockCamera(selected)
+        end
     end
 end)
 
 RunService.RenderStepped:Connect(function()
-    if not enabled or not validTarget(target) then
-        target = nil
+    if not enabled or not target then return end
+
+    if not validTarget(target) then
+        unlockCamera()
         return
     end
 
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local root = target.Character.HumanoidRootPart
 
     if not humanoid or humanoid.Health <= 0 then
-        target = nil
+        unlockCamera()
         return
     end
 
-    local cameraPosition = camera.CFrame.Position
-    camera.CFrame = CFrame.lookAt(cameraPosition, root.Position)
-end)
+    local root = target.Character.HumanoidRootPart
 
-player.CharacterAdded:Connect(function()
-    target = nil
-    enabled = false
-    circle.Visible = false
-    button.Text = "AIM"
+    camera.CFrame = CFrame.lookAt(
+        camera.CFrame.Position,
+        root.Position
+    )
 end)
